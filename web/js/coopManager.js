@@ -1,0 +1,736 @@
+// Real-time Co-op Room Synchronization Manager
+// Supports Firebase Firestore (cross-device anywhere) + BroadcastChannel (same-browser local fallback)
+
+const ROOM_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+function clamp(v, min, max) {
+  return Math.max(min, Math.min(max, v));
+}
+
+function round1(n) {
+  return Math.round((Number(n) || 0) * 10) / 10;
+}
+
+function round2(n) {
+  return Math.round((Number(n) || 0) * 100) / 100;
+}
+
+export function generateRoomCode(rng = Math.random) {
+  let out = '';
+  for (let i = 0; i < 6; i++) {
+    out += ROOM_CODE_CHARS[Math.floor(rng() * ROOM_CODE_CHARS.length)];
+  }
+  return out;
+}
+
+export function normalizeRoomCode(raw) {
+  return String(raw ?? '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '')
+    .slice(0, 12);
+}
+
+export function serializeEnemies(enemies) {
+  return JSON.stringify(
+    (enemies || []).slice(0, 60).map((e) => ({
+      id: e.id,
+      k: e.kind,
+      f: e.faction || 'ZOMBIE',
+      b: e.bossKind || null,
+      x: round1(e.x),
+      y: round1(e.y),
+      hp: Math.round(e.hp),
+      mh: Math.round(e.maxHp),
+      fr: Boolean(e.facingRight),
+      sc: Math.round(e.shootCooldownMs || 0),
+      wp: round2(e.walkPhase || 0),
+      hf: Math.round(e.hitFlashMs || 0),
+      fa: Boolean(e.forceFieldActive),
+      fh: Math.round(e.forceFieldHp || 0),
+      fm: Math.round(e.forceFieldMaxHp || 0),
+      sr: Math.round(e.shieldRechargeMs || 0),
+      at: Math.round(e.abilityTimerMs || 0),
+      bo: round2(e.bohrOrbitAngle || 0),
+    }))
+  );
+}
+
+export function deserializeEnemies(rawJson) {
+  try {
+    const arr = JSON.parse(rawJson || '[]');
+    if (!Array.isArray(arr)) return [];
+    return arr.map((e) => ({
+      id: Number(e.id),
+      kind: e.k || 'ZOMBIE_SOLDIER',
+      faction: e.f || 'ZOMBIE',
+      bossKind: e.b || null,
+      x: Number(e.x || 0),
+      y: Number(e.y || 0),
+      hp: Number(e.hp || 1),
+      maxHp: Number(e.mh || 1),
+      facingRight: Boolean(e.fr),
+      shootCooldownMs: Number(e.sc || 0),
+      patrolOriginX: Number(e.x || 0),
+      patrolOriginY: Number(e.y || 0),
+      patrolAngle: 0,
+      walkPhase: Number(e.wp || 0),
+      hitFlashMs: Number(e.hf || 0),
+      forceFieldActive: Boolean(e.fa),
+      forceFieldHp: Number(e.fh || 0),
+      forceFieldMaxHp: Number(e.fm || 0),
+      shieldRechargeMs: Number(e.sr || 0),
+      abilityTimerMs: Number(e.at || 0),
+      bohrOrbitAngle: Number(e.bo || 0),
+    }));
+  } catch {
+    return [];
+  }
+}
+
+export function serializeProjectiles(projectiles) {
+  return JSON.stringify(
+    (projectiles || []).slice(0, 140).map((p) => ({
+      id: p.id,
+      x: round1(p.x),
+      y: round1(p.y),
+      vx: Math.round(p.vx || 0),
+      vy: Math.round(p.vy || 0),
+      fp: Boolean(p.fromPlayer),
+      d: Math.round(p.damage || 1),
+      c: p.color || '#FFD54F',
+      r: round1(p.radius || 6),
+      l: Math.round(p.lifeMs || 0),
+      k: p.kind || 'STANDARD',
+      pc: round2(p.pierceChance || 0),
+      oid: p.ownerId || null,
+    }))
+  );
+}
+
+export function deserializeProjectiles(rawJson) {
+  try {
+    const arr = JSON.parse(rawJson || '[]');
+    if (!Array.isArray(arr)) return [];
+    return arr.map((p) => ({
+      id: Number(p.id),
+      x: Number(p.x || 0),
+      y: Number(p.y || 0),
+      vx: Number(p.vx || 0),
+      vy: Number(p.vy || 0),
+      fromPlayer: Boolean(p.fp),
+      damage: Number(p.d || 1),
+      color: p.c || '#FFD54F',
+      radius: Number(p.r || 6),
+      lifeMs: Number(p.l || 0),
+      kind: p.k || 'STANDARD',
+      pierceChance: Number(p.pc || 0),
+      ownerId: p.oid || null,
+    }));
+  } catch {
+    return [];
+  }
+}
+
+export function serializePickups(pickups) {
+  return JSON.stringify(
+    (pickups || []).slice(0, 50).map((p) => ({
+      id: p.id,
+      x: round1(p.x),
+      y: round1(p.y),
+      k: p.kind,
+      s: p.elementSymbol || null,
+      a: Math.round(p.ageMs || 0),
+    }))
+  );
+}
+
+export function deserializePickups(rawJson) {
+  try {
+    const arr = JSON.parse(rawJson || '[]');
+    if (!Array.isArray(arr)) return [];
+    return arr.map((p) => ({
+      id: Number(p.id),
+      x: Number(p.x || 0),
+      y: Number(p.y || 0),
+      kind: p.k || 'MEDKIT',
+      elementSymbol: p.s || null,
+      ageMs: Number(p.a || 0),
+    }));
+  } catch {
+    return [];
+  }
+}
+
+export function serializeExplosions(explosions) {
+  return JSON.stringify(
+    (explosions || []).slice(0, 30).map((e) => ({
+      id: e.id,
+      x: round1(e.x),
+      y: round1(e.y),
+      c: e.color || '#FF5722',
+      mr: Math.round(e.maxRadius || 32),
+      a: Math.round(e.ageMs || 0),
+      dm: Math.round(e.durationMs || 280),
+    }))
+  );
+}
+
+export function deserializeExplosions(rawJson) {
+  try {
+    const arr = JSON.parse(rawJson || '[]');
+    if (!Array.isArray(arr)) return [];
+    return arr.map((e) => ({
+      id: Number(e.id),
+      x: Number(e.x || 0),
+      y: Number(e.y || 0),
+      color: e.c || '#FF5722',
+      maxRadius: Number(e.mr || 32),
+      ageMs: Number(e.a || 0),
+      durationMs: Number(e.dm || 280),
+    }));
+  } catch {
+    return [];
+  }
+}
+
+export class CoopManager {
+  constructor(cloudService, { onWorldSnapshot = () => {}, onGuestEvents = () => {}, onStatusChange = () => {} } = {}) {
+    this.cloud = cloudService;
+    this.onWorldSnapshot = onWorldSnapshot;
+    this.onGuestEvents = onGuestEvents;
+    this.onStatusChange = onStatusChange;
+
+    this.active = false;
+    this.transport = null; // 'firebase' | 'broadcast'
+    this.roomCode = null;
+    this.role = null; // 'HOST' | 'GUEST'
+    this.hostId = null;
+    this.hostName = '';
+    this.status = 'LOBBY';
+    this.worldTick = 0;
+    this.createdAtServerValue = null;
+    this.error = null;
+
+    this.playersById = new Map();
+    this.pendingShotsQueue = []; // Guest outgoing shots waiting to be acked by host
+    this.pendingClaimIds = []; // Guest outgoing pickup claims
+    this.processedGuestShotIds = new Set();
+    this.processedGuestClaimIds = new Set();
+    this.shotSeq = 0;
+
+    this._unsubRoom = null;
+    this._unsubPlayers = null;
+    this._bc = null;
+    this._lastPlayerPushMs = 0;
+    this._lastWorldPushMs = 0;
+    this._lastRoomCreatedAt = null;
+  }
+
+  isHost() {
+    return this.active && this.role === 'HOST';
+  }
+
+  isGuest() {
+    return this.active && this.role === 'GUEST';
+  }
+
+  getMyId() {
+    return this.cloud.getActiveUserId();
+  }
+
+  getActiveTransportLabel() {
+    if (!this.active) {
+      return this.cloud.mode === 'firebase' && this.cloud.currentUser
+        ? 'Firebase Nube (cualquier dispositivo)'
+        : 'Modo Local (pestañas del mismo navegador)';
+    }
+    return this.transport === 'firebase'
+      ? 'Firebase Nube (Tiempo Real)'
+      : 'Sala Local (BroadcastChannel)';
+  }
+
+  getAllPlayers(nowMs = Date.now()) {
+    const myId = this.getMyId();
+    const out = [];
+    for (const p of this.playersById.values()) {
+      if (p.userId !== myId && p.localSeenAtMs && nowMs - p.localSeenAtMs > 14000) continue;
+      out.push(p);
+    }
+    return out;
+  }
+
+  getRemotePlayers(nowMs = Date.now()) {
+    const myId = this.getMyId();
+    return this.getAllPlayers(nowMs).filter((p) => p.userId !== myId);
+  }
+
+  queueGuestShots(shots) {
+    if (!this.isGuest() || !shots?.length) return;
+    const myId = this.getMyId().slice(0, 6);
+    const now = Date.now();
+    for (const s of shots) {
+      this.shotSeq += 1;
+      this.pendingShotsQueue.push({
+        sid: `${myId}_${this.shotSeq}`,
+        ts: now,
+        x: round1(s.x),
+        y: round1(s.y),
+        vx: Math.round(s.vx),
+        vy: Math.round(s.vy),
+        d: Math.round(s.damage),
+        c: s.color || '#FFD54F',
+        r: round1(s.radius || 6),
+        k: s.kind || 'STANDARD',
+        pc: round2(s.pierceChance || 0),
+        bs: round2(s.blastScale || 1),
+        tb: round2(s.trackingBoost || 1),
+      });
+    }
+    this.pendingShotsQueue = this.pendingShotsQueue.filter((s) => now - s.ts < 1400).slice(-24);
+    this._lastPlayerPushMs = 0; // Push shot burst immediately
+  }
+
+  queueGuestPickupClaim(pickupId) {
+    if (!this.isGuest() || pickupId == null) return;
+    if (!this.pendingClaimIds.includes(pickupId)) {
+      this.pendingClaimIds.push(pickupId);
+      if (this.pendingClaimIds.length > 20) this.pendingClaimIds.shift();
+      this._lastPlayerPushMs = 0;
+    }
+  }
+
+  async createRoom(simState, playerName) {
+    await this.leaveRoom();
+    const code = generateRoomCode();
+    const uid = this.getMyId();
+    const cleanName = String(playerName || '').trim().slice(0, 40) || `Soldado ${uid.slice(0, 5)}`;
+
+    this.error = null;
+    this.roomCode = code;
+    this.role = 'HOST';
+    this.hostId = uid;
+    this.hostName = cleanName;
+    this.status = 'PLAYING';
+    this.worldTick = 1;
+    this.processedGuestShotIds.clear();
+    this.processedGuestClaimIds.clear();
+    this.playersById.clear();
+
+    const useFirebase = this.cloud.mode === 'firebase' && this.cloud.currentUser && this.cloud._db && this.cloud._fb;
+    if (useFirebase) {
+      try {
+        const { doc, setDoc, serverTimestamp } = this.cloud._fb.fsMod;
+        const db = this.cloud._db;
+        const roomRef = doc(db, 'coop_rooms', code);
+        const roomPayload = this._buildRoomPayload(simState, cleanName, true, serverTimestamp);
+        await setDoc(roomRef, roomPayload);
+        this.transport = 'firebase';
+        this.active = true;
+        this._attachFirebaseListeners(code);
+        await this.publishLocalPlayer(simState, cleanName, true);
+        this.onStatusChange();
+        return { ok: true, roomCode: code, transport: 'firebase' };
+      } catch (err) {
+        this.error = err?.message || 'Error creando sala en Firebase';
+        this.active = false;
+        this.onStatusChange();
+        return { ok: false, error: this.error };
+      }
+    }
+
+    // Local BroadcastChannel fallback
+    this.transport = 'broadcast';
+    this.active = true;
+    this._attachBroadcastChannel(code);
+    this.publishLocalPlayer(simState, cleanName, true);
+    this.publishHostWorld(simState, true);
+    this.onStatusChange();
+    return { ok: true, roomCode: code, transport: 'broadcast' };
+  }
+
+  async joinRoom(rawCode, simState, playerName) {
+    const code = normalizeRoomCode(rawCode);
+    if (code.length < 4 || code.length > 12) {
+      return { ok: false, error: 'El código debe tener entre 4 y 12 letras o números.' };
+    }
+    await this.leaveRoom();
+
+    const uid = this.getMyId();
+    const cleanName = String(playerName || '').trim().slice(0, 40) || `Soldado ${uid.slice(0, 5)}`;
+    this.error = null;
+    this.roomCode = code;
+    this.role = 'GUEST';
+    this.playersById.clear();
+    this.pendingShotsQueue = [];
+    this.pendingClaimIds = [];
+
+    const useFirebase = this.cloud.mode === 'firebase' && this.cloud.currentUser && this.cloud._db && this.cloud._fb;
+    if (useFirebase) {
+      try {
+        const { doc, getDoc } = this.cloud._fb.fsMod;
+        const roomRef = doc(this.cloud._db, 'coop_rooms', code);
+        const snap = await getDoc(roomRef);
+        if (!snap.exists()) {
+          this.roomCode = null;
+          this.role = null;
+          return { ok: false, error: `No existe ninguna sala activa con el código ${code}.` };
+        }
+        const data = snap.data();
+        this.transport = 'firebase';
+        this.active = true;
+        this.hostId = data.hostId;
+        this.hostName = data.hostName || 'Anfitrión';
+        this.status = data.status || 'PLAYING';
+        this._attachFirebaseListeners(code);
+        this._emitRoomSnapshot(data);
+        await this.publishLocalPlayer(simState, cleanName, true);
+        this.onStatusChange();
+        return { ok: true, roomCode: code, transport: 'firebase' };
+      } catch (err) {
+        this.error = err?.message || 'Error al unirse a la sala';
+        this.active = false;
+        this.roomCode = null;
+        this.role = null;
+        this.onStatusChange();
+        return { ok: false, error: this.error };
+      }
+    }
+
+    // Local BroadcastChannel fallback
+    this.transport = 'broadcast';
+    this.active = true;
+    this._attachBroadcastChannel(code);
+    this.publishLocalPlayer(simState, cleanName, true);
+    this._bc?.postMessage({ type: 'REQUEST_WORLD', senderId: uid });
+    this.onStatusChange();
+    return { ok: true, roomCode: code, transport: 'broadcast' };
+  }
+
+  async leaveRoom() {
+    const prevCode = this.roomCode;
+    const prevTransport = this.transport;
+    const prevRole = this.role;
+    const uid = this.getMyId();
+
+    if (this._unsubRoom) {
+      this._unsubRoom();
+      this._unsubRoom = null;
+    }
+    if (this._unsubPlayers) {
+      this._unsubPlayers();
+      this._unsubPlayers = null;
+    }
+    if (this._bc) {
+      try {
+        this._bc.postMessage({ type: 'PLAYER_LEFT', userId: uid });
+        this._bc.close();
+      } catch {
+        // Ignore close errors
+      }
+      this._bc = null;
+    }
+
+    if (prevCode && prevTransport === 'firebase' && this.cloud._db && this.cloud._fb && this.cloud.currentUser) {
+      try {
+        const { doc, deleteDoc } = this.cloud._fb.fsMod;
+        await deleteDoc(doc(this.cloud._db, 'coop_rooms', prevCode, 'players', uid));
+        if (prevRole === 'HOST') {
+          await deleteDoc(doc(this.cloud._db, 'coop_rooms', prevCode));
+        }
+      } catch {
+        // Ignore cleanup errors on unload
+      }
+    }
+
+    this.active = false;
+    this.transport = null;
+    this.roomCode = null;
+    this.role = null;
+    this.hostId = null;
+    this.hostName = '';
+    this.playersById.clear();
+    this.pendingShotsQueue = [];
+    this.pendingClaimIds = [];
+    this.processedGuestShotIds.clear();
+    this.processedGuestClaimIds.clear();
+    this._lastRoomCreatedAt = null;
+    this.onStatusChange();
+  }
+
+  _buildRoomPayload(simState, hostName, isCreate, serverTimestampFn) {
+    const status = simState.phase === 'GAME_OVER' ? 'GAME_OVER' : 'PLAYING';
+    const payload = {
+      roomCode: this.roomCode,
+      hostId: this.getMyId(),
+      hostName: String(hostName || this.hostName || 'Anfitrión').slice(0, 40),
+      status,
+      waveNumber: Math.max(1, Math.round(simState.waveNumber || 1)),
+      waveRemainingToSpawn: clamp(Math.round(simState.waveRemainingToSpawn || 0), 0, 500),
+      bossesDefeatedCount: clamp(Math.round(simState.bossesDefeatedCount || 0), 0, 1000),
+      lastClearedBossWave: clamp(Math.round(simState.lastClearedBossWave || 0), 0, 10000),
+      worldTick: Math.max(1, Math.round(this.worldTick)),
+      collectedElements: [...(simState.collectedElements || [])].slice(0, 118),
+      unlockedBossHeroes: [...(simState.unlockedBossHeroes || [])].slice(0, 10),
+      bannerAnnouncement: String(simState.bannerAnnouncement || '').slice(0, 180),
+      enemiesJson: serializeEnemies(simState.enemies),
+      projectilesJson: serializeProjectiles(simState.projectiles),
+      pickupsJson: serializePickups(simState.pickups),
+      explosionsJson: serializeExplosions(simState.explosions),
+      updatedAt: serverTimestampFn ? serverTimestampFn() : Date.now(),
+    };
+    if (isCreate) {
+      payload.createdAt = serverTimestampFn ? serverTimestampFn() : Date.now();
+    } else if (this._lastRoomCreatedAt) {
+      payload.createdAt = this._lastRoomCreatedAt;
+    }
+    return payload;
+  }
+
+  _buildPlayerPayload(simState, playerName, serverTimestampFn) {
+    const p = simState.player;
+    const uid = this.getMyId();
+    const alive = simState.phase !== 'GAME_OVER' && p.hp > 0 && !simState.coopDownedMs;
+    return {
+      userId: uid,
+      playerName: String(playerName || '').trim().slice(0, 40) || `Soldado ${uid.slice(0, 5)}`,
+      hero: String(p.hero || 'COMMANDO').slice(0, 32),
+      heroStyle: String(simState.heroStyle || 'CLASSIC').slice(0, 32),
+      x: clamp(round1(p.x), 0, 3600),
+      y: clamp(round1(p.y), 0, 2400),
+      vx: clamp(Math.round(p.vx || 0), -1500, 1500),
+      vy: clamp(Math.round(p.vy || 0), -1500, 1500),
+      aimAngleRad: clamp(round2(p.aimAngleRad || 0), -10, 10),
+      facingRight: Boolean(p.facingRight),
+      hp: clamp(Math.round(p.hp || 0), 0, 2000),
+      maxHp: clamp(Math.round(p.maxHp || 100), 1, 2000),
+      shield: clamp(Math.round(p.shield || 0), 0, 500),
+      heroShieldActive: Boolean(p.heroShieldActive),
+      heroShieldHp: clamp(Math.round(p.heroShieldHp || 0), 0, 1000),
+      heroShieldMaxHp: clamp(Math.round(p.heroShieldMaxHp || 0), 0, 1000),
+      muzzleFlashMs: clamp(Math.round(p.muzzleFlashMs || 0), 0, 1000),
+      walkAnimPhase: round2(p.walkAnimPhase || 0),
+      kills: clamp(Math.round(simState.enemiesDefeated || 0), 0, 1000000),
+      alive,
+      pendingShotsJson: JSON.stringify(this.pendingShotsQueue).slice(0, 31900),
+      claimPickupIdsJson: JSON.stringify(this.pendingClaimIds).slice(0, 7900),
+      updatedAt: serverTimestampFn ? serverTimestampFn() : Date.now(),
+    };
+  }
+
+  _ingestRemotePlayer(data) {
+    if (!data || !data.userId) return;
+    const prev = this.playersById.get(data.userId);
+    const now = Date.now();
+    const record = {
+      ...data,
+      displayX: prev ? prev.displayX : data.x,
+      displayY: prev ? prev.displayY : data.y,
+      localSeenAtMs: now,
+    };
+    this.playersById.set(data.userId, record);
+
+    if (this.isHost() && data.userId !== this.getMyId()) {
+      const freshShots = [];
+      const freshClaims = [];
+      try {
+        const shots = JSON.parse(data.pendingShotsJson || '[]');
+        if (Array.isArray(shots)) {
+          for (const s of shots) {
+            if (!s?.sid || this.processedGuestShotIds.has(s.sid)) continue;
+            this.processedGuestShotIds.add(s.sid);
+            if (this.processedGuestShotIds.size > 600) {
+              const first = this.processedGuestShotIds.values().next().value;
+              this.processedGuestShotIds.delete(first);
+            }
+            freshShots.push({
+              x: Number(s.x),
+              y: Number(s.y),
+              vx: Number(s.vx),
+              vy: Number(s.vy),
+              damage: Number(s.d || 20),
+              color: s.c || '#FFD54F',
+              radius: Number(s.r || 6),
+              kind: s.k || 'STANDARD',
+              pierceChance: Number(s.pc || 0),
+              blastScale: Number(s.bs || 1),
+              trackingBoost: Number(s.tb || 1),
+              ownerId: data.userId,
+            });
+          }
+        }
+      } catch {
+        // Ignore malformed guest shots
+      }
+      try {
+        const claims = JSON.parse(data.claimPickupIdsJson || '[]');
+        if (Array.isArray(claims)) {
+          for (const pid of claims) {
+            if (this.processedGuestClaimIds.has(pid)) continue;
+            this.processedGuestClaimIds.add(pid);
+            freshClaims.push(Number(pid));
+          }
+        }
+      } catch {
+        // Ignore malformed claims
+      }
+      if (freshShots.length || freshClaims.length) {
+        this.onGuestEvents({
+          playerId: data.userId,
+          playerName: data.playerName,
+          shots: freshShots,
+          claimPickupIds: freshClaims,
+        });
+      }
+    }
+  }
+
+  _emitRoomSnapshot(roomData) {
+    if (!roomData) return;
+    if (roomData.createdAt) this._lastRoomCreatedAt = roomData.createdAt;
+    this.hostId = roomData.hostId || this.hostId;
+    this.hostName = roomData.hostName || this.hostName;
+    this.status = roomData.status || 'PLAYING';
+
+    if (this.isGuest()) {
+      this.onWorldSnapshot({
+        status: roomData.status || 'PLAYING',
+        waveNumber: Number(roomData.waveNumber || 1),
+        waveRemainingToSpawn: Number(roomData.waveRemainingToSpawn || 0),
+        bossesDefeatedCount: Number(roomData.bossesDefeatedCount || 0),
+        lastClearedBossWave: Number(roomData.lastClearedBossWave || 0),
+        worldTick: Number(roomData.worldTick || 0),
+        collectedElements: Array.isArray(roomData.collectedElements) ? roomData.collectedElements : [],
+        unlockedBossHeroes: Array.isArray(roomData.unlockedBossHeroes) ? roomData.unlockedBossHeroes : [],
+        bannerAnnouncement: roomData.bannerAnnouncement || null,
+        enemies: deserializeEnemies(roomData.enemiesJson),
+        projectiles: deserializeProjectiles(roomData.projectilesJson),
+        pickups: deserializePickups(roomData.pickupsJson),
+        explosions: deserializeExplosions(roomData.explosionsJson),
+      });
+    }
+  }
+
+  _attachFirebaseListeners(code) {
+    const { doc, collection, onSnapshot } = this.cloud._fb.fsMod;
+    const db = this.cloud._db;
+
+    this._unsubRoom = onSnapshot(
+      doc(db, 'coop_rooms', code),
+      (snap) => {
+        if (!snap.exists()) {
+          if (this.isGuest()) {
+            this.error = 'El anfitrión cerró la sala cooperativa.';
+            this.leaveRoom();
+          }
+          return;
+        }
+        this._emitRoomSnapshot(snap.data());
+        this.onStatusChange();
+      },
+      (err) => {
+        this.error = err?.message || 'Se perdió la conexión con la sala.';
+        this.onStatusChange();
+      }
+    );
+
+    this._unsubPlayers = onSnapshot(
+      collection(db, 'coop_rooms', code, 'players'),
+      (snap) => {
+        const seenIds = new Set();
+        for (const d of snap.docs) {
+          seenIds.add(d.id);
+          this._ingestRemotePlayer(d.data());
+        }
+        for (const existingId of [...this.playersById.keys()]) {
+          if (!seenIds.has(existingId) && existingId !== this.getMyId()) {
+            this.playersById.delete(existingId);
+          }
+        }
+        this.onStatusChange();
+      }
+    );
+  }
+
+  _attachBroadcastChannel(code) {
+    if (typeof BroadcastChannel === 'undefined') return;
+    this._bc = new BroadcastChannel(`metalchem_coop_${code}`);
+    this._bc.onmessage = (event) => {
+      const msg = event.data;
+      if (!msg) return;
+      if (msg.type === 'PLAYER_STATE') {
+        this._ingestRemotePlayer(msg.payload);
+        this.onStatusChange();
+      } else if (msg.type === 'WORLD_STATE') {
+        this._emitRoomSnapshot(msg.payload);
+      } else if (msg.type === 'PLAYER_LEFT' && msg.userId) {
+        this.playersById.delete(msg.userId);
+        this.onStatusChange();
+      } else if (msg.type === 'REQUEST_WORLD' && this.isHost() && this._lastHostSnapshot) {
+        this._bc.postMessage({ type: 'WORLD_STATE', payload: this._lastHostSnapshot });
+      }
+    };
+  }
+
+  interpolateRemotePlayers(dtMs) {
+    const alpha = clamp(dtMs / 95, 0.08, 0.65);
+    const dtSec = clamp(dtMs, 1, 60) / 1000;
+    const myId = this.getMyId();
+    for (const p of this.playersById.values()) {
+      if (p.userId === myId) continue;
+      const targetX = clamp((p.x || 0) + (p.vx || 0) * dtSec * 0.45, 0, 3600);
+      const targetY = clamp((p.y || 0) + (p.vy || 0) * dtSec * 0.45, 0, 2400);
+      p.displayX = (p.displayX ?? p.x) + (targetX - (p.displayX ?? p.x)) * alpha;
+      p.displayY = (p.displayY ?? p.y) + (targetY - (p.displayY ?? p.y)) * alpha;
+    }
+  }
+
+  async publishLocalPlayer(simState, playerName, force = false) {
+    if (!this.active || !this.roomCode) return;
+    const now = Date.now();
+    if (!force && now - this._lastPlayerPushMs < 90) return;
+    this._lastPlayerPushMs = now;
+
+    if (this.transport === 'firebase' && this.cloud._db && this.cloud._fb && this.cloud.currentUser) {
+      const { doc, setDoc, serverTimestamp } = this.cloud._fb.fsMod;
+      const payload = this._buildPlayerPayload(simState, playerName, serverTimestamp);
+      this._ingestRemotePlayer({ ...payload, updatedAt: now });
+      try {
+        await setDoc(doc(this.cloud._db, 'coop_rooms', this.roomCode, 'players', this.getMyId()), payload);
+      } catch {
+        // Non-fatal network jitter
+      }
+      return;
+    }
+
+    if (this.transport === 'broadcast' && this._bc) {
+      const payload = this._buildPlayerPayload(simState, playerName, null);
+      this._ingestRemotePlayer(payload);
+      this._bc.postMessage({ type: 'PLAYER_STATE', payload });
+    }
+  }
+
+  async publishHostWorld(simState, force = false) {
+    if (!this.isHost() || !this.roomCode) return;
+    const now = Date.now();
+    if (!force && now - this._lastWorldPushMs < 110) return;
+    this._lastWorldPushMs = now;
+    this.worldTick += 1;
+
+    if (this.transport === 'firebase' && this.cloud._db && this.cloud._fb && this.cloud.currentUser) {
+      const { doc, setDoc, serverTimestamp } = this.cloud._fb.fsMod;
+      const payload = this._buildRoomPayload(simState, this.hostName, !this._lastRoomCreatedAt, serverTimestamp);
+      try {
+        await setDoc(doc(this.cloud._db, 'coop_rooms', this.roomCode), payload, { merge: Boolean(this._lastRoomCreatedAt) });
+      } catch {
+        // Ignore transient write conflict
+      }
+      return;
+    }
+
+    if (this.transport === 'broadcast' && this._bc) {
+      const payload = this._buildRoomPayload(simState, this.hostName, true, null);
+      this._lastHostSnapshot = payload;
+      this._bc.postMessage({ type: 'WORLD_STATE', payload });
+    }
+  }
+}

@@ -197,5 +197,113 @@ service cloud.firestore {
                                isValidPlayerProgress(incoming(), userId);
       allow delete: if isOwner(userId) && progressId == 'current';
     }
+
+    function isValidRoomId(roomId) {
+      return roomId is string && roomId.size() >= 4 && roomId.size() <= 12 && roomId.matches('^[A-Z0-9]+$');
+    }
+
+    function isValidCoopRoom(data, roomId) {
+      return data.keys().hasAll([
+               'roomCode', 'hostId', 'hostName', 'status',
+               'waveNumber', 'waveRemainingToSpawn', 'bossesDefeatedCount',
+               'lastClearedBossWave', 'worldTick', 'collectedElements',
+               'unlockedBossHeroes', 'bannerAnnouncement',
+               'enemiesJson', 'projectilesJson', 'pickupsJson', 'explosionsJson',
+               'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'roomCode', 'hostId', 'hostName', 'status',
+               'waveNumber', 'waveRemainingToSpawn', 'bossesDefeatedCount',
+               'lastClearedBossWave', 'worldTick', 'collectedElements',
+               'unlockedBossHeroes', 'bannerAnnouncement',
+               'enemiesJson', 'projectilesJson', 'pickupsJson', 'explosionsJson',
+               'createdAt', 'updatedAt'
+             ]) &&
+             data.roomCode is string && data.roomCode == roomId &&
+             data.hostId is string && isValidId(data.hostId) &&
+             data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 40 &&
+             data.status in ['LOBBY', 'PLAYING', 'GAME_OVER'] &&
+             data.waveNumber is int && data.waveNumber >= 1 && data.waveNumber <= 10000 &&
+             data.waveRemainingToSpawn is int && data.waveRemainingToSpawn >= 0 && data.waveRemainingToSpawn <= 500 &&
+             data.bossesDefeatedCount is int && data.bossesDefeatedCount >= 0 && data.bossesDefeatedCount <= 1000 &&
+             data.lastClearedBossWave is int && data.lastClearedBossWave >= 0 && data.lastClearedBossWave <= 10000 &&
+             data.worldTick is int && data.worldTick >= 0 &&
+             data.collectedElements is list && data.collectedElements.size() <= 118 &&
+             data.unlockedBossHeroes is list && data.unlockedBossHeroes.size() <= 10 &&
+             data.bannerAnnouncement is string && data.bannerAnnouncement.size() <= 180 &&
+             data.enemiesJson is string && data.enemiesJson.size() <= 250000 &&
+             data.projectilesJson is string && data.projectilesJson.size() <= 250000 &&
+             data.pickupsJson is string && data.pickupsJson.size() <= 50000 &&
+             data.explosionsJson is string && data.explosionsJson.size() <= 50000 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidCoopPlayer(data, playerId) {
+      return data.keys().hasAll([
+               'userId', 'playerName', 'hero', 'heroStyle',
+               'x', 'y', 'vx', 'vy', 'aimAngleRad', 'facingRight',
+               'hp', 'maxHp', 'shield', 'heroShieldActive', 'heroShieldHp', 'heroShieldMaxHp',
+               'muzzleFlashMs', 'walkAnimPhase', 'kills', 'alive',
+               'pendingShotsJson', 'claimPickupIdsJson', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'userId', 'playerName', 'hero', 'heroStyle',
+               'x', 'y', 'vx', 'vy', 'aimAngleRad', 'facingRight',
+               'hp', 'maxHp', 'shield', 'heroShieldActive', 'heroShieldHp', 'heroShieldMaxHp',
+               'muzzleFlashMs', 'walkAnimPhase', 'kills', 'alive',
+               'pendingShotsJson', 'claimPickupIdsJson', 'updatedAt'
+             ]) &&
+             data.userId is string && data.userId == playerId &&
+             data.playerName is string && data.playerName.size() >= 1 && data.playerName.size() <= 40 &&
+             data.hero is string && data.hero.size() >= 1 && data.hero.size() <= 32 &&
+             data.heroStyle is string && data.heroStyle.size() >= 1 && data.heroStyle.size() <= 32 &&
+             data.x is number && data.x >= 0 && data.x <= 3600 &&
+             data.y is number && data.y >= 0 && data.y <= 2400 &&
+             data.vx is number && data.vx >= -1500 && data.vx <= 1500 &&
+             data.vy is number && data.vy >= -1500 && data.vy <= 1500 &&
+             data.aimAngleRad is number && data.aimAngleRad >= -10 && data.aimAngleRad <= 10 &&
+             data.facingRight is bool &&
+             data.hp is int && data.hp >= 0 && data.hp <= 2000 &&
+             data.maxHp is int && data.maxHp >= 1 && data.maxHp <= 2000 &&
+             data.shield is int && data.shield >= 0 && data.shield <= 500 &&
+             data.heroShieldActive is bool &&
+             data.heroShieldHp is int && data.heroShieldHp >= 0 && data.heroShieldHp <= 1000 &&
+             data.heroShieldMaxHp is int && data.heroShieldMaxHp >= 0 && data.heroShieldMaxHp <= 1000 &&
+             data.muzzleFlashMs is int && data.muzzleFlashMs >= 0 && data.muzzleFlashMs <= 1000 &&
+             data.walkAnimPhase is number &&
+             data.kills is int && data.kills >= 0 && data.kills <= 1000000 &&
+             data.alive is bool &&
+             data.pendingShotsJson is string && data.pendingShotsJson.size() <= 32000 &&
+             data.claimPickupIdsJson is string && data.claimPickupIdsJson.size() <= 8000 &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /coop_rooms/{roomId} {
+      allow get: if isSignedIn() && isValidRoomId(roomId);
+      allow list: if false;
+      allow create: if isSignedIn() &&
+                       isValidRoomId(roomId) &&
+                       incoming().hostId == request.auth.uid &&
+                       isValidCoopRoom(incoming(), roomId);
+      allow update: if isSignedIn() &&
+                       isValidRoomId(roomId) &&
+                       existing().hostId == request.auth.uid &&
+                       incoming().hostId == existing().hostId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidCoopRoom(incoming(), roomId);
+      allow delete: if isSignedIn() && existing().hostId == request.auth.uid;
+
+      match /players/{playerId} {
+        allow get, list: if isSignedIn() && isValidRoomId(roomId);
+        allow create, update: if isOwner(playerId) &&
+                                 isValidRoomId(roomId) &&
+                                 isValidId(playerId) &&
+                                 isValidCoopPlayer(incoming(), playerId);
+        allow delete: if isOwner(playerId) ||
+                         (isSignedIn() &&
+                          get(/databases/$(database)/documents/coop_rooms/$(roomId)).data.hostId == request.auth.uid);
+      }
+    }
   }
 }

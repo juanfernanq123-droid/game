@@ -222,3 +222,82 @@ test("Cross-user access on personal progress is strictly denied", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   await assertFails(aliceDb.collection("users").doc(BOB_UID).collection("progress").doc("current").get());
 });
+
+test("Co-op rooms: host owns room state, guests join and write only their own player state", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const now = new Date(Date.now() - 2000);
+  const roomCode = "CHEM42";
+
+  await assertFails(unauthDb.collection("coop_rooms").doc(roomCode).get());
+
+  // Alice creates the room as host
+  await assertSucceeds(
+    aliceDb.collection("coop_rooms").doc(roomCode).set({
+      roomCode,
+      hostId: ALICE_UID,
+      hostName: "Marco",
+      status: "PLAYING",
+      waveNumber: 1,
+      waveRemainingToSpawn: 6,
+      bossesDefeatedCount: 0,
+      lastClearedBossWave: 0,
+      worldTick: 1,
+      collectedElements: [],
+      unlockedBossHeroes: [],
+      bannerAnnouncement: "",
+      enemiesJson: "[]",
+      projectilesJson: "[]",
+      pickupsJson: "[]",
+      explosionsJson: "[]",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Bob can read room and write his own player doc
+  await assertSucceeds(bobDb.collection("coop_rooms").doc(roomCode).get());
+  await assertSucceeds(
+    bobDb.collection("coop_rooms").doc(roomCode).collection("players").doc(BOB_UID).set({
+      userId: BOB_UID,
+      playerName: "Fio",
+      hero: "COMMANDO",
+      heroStyle: "NEON_CYBER",
+      x: 1850,
+      y: 1210,
+      vx: 0,
+      vy: 0,
+      aimAngleRad: 0,
+      facingRight: true,
+      hp: 100,
+      maxHp: 100,
+      shield: 0,
+      heroShieldActive: false,
+      heroShieldHp: 0,
+      heroShieldMaxHp: 0,
+      muzzleFlashMs: 0,
+      walkAnimPhase: 0,
+      kills: 0,
+      alive: true,
+      pendingShotsJson: "[]",
+      claimPickupIdsJson: "[]",
+      updatedAt: now,
+    })
+  );
+
+  // Bob CANNOT overwrite Alice's room world state or Alice's player doc
+  await assertFails(
+    bobDb.collection("coop_rooms").doc(roomCode).update({
+      waveNumber: 99,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(
+    bobDb.collection("coop_rooms").doc(roomCode).collection("players").doc(ALICE_UID).update({
+      hp: 0,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+});
+

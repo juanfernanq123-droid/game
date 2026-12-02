@@ -26,7 +26,19 @@ import {
   getPixelTreeSprite,
   getZombiePixelSprite,
 } from '../js/pixelSprites.js';
-import { computeCameraView, renderWorld } from '../js/renderer.js';
+import {
+  deserializeEnemies,
+  deserializeExplosions,
+  deserializePickups,
+  deserializeProjectiles,
+  generateRoomCode,
+  normalizeRoomCode,
+  serializeEnemies,
+  serializeExplosions,
+  serializePickups,
+  serializeProjectiles,
+} from '../js/coopManager.js';
+import { computeCameraView, renderRadarMap, renderWorld } from '../js/renderer.js';
 
 test('ALL_ELEMENTS contains 118 valid periodic elements with valences, oxidation states, and neutrons', () => {
   assert.equal(ALL_ELEMENTS.length, 118);
@@ -750,4 +762,203 @@ test('pixelSprites and renderWorld execute safely for hero and all 7 zombie type
     renderWorld(mockCtx, 1280, 720, sim.state, 1500, { controlMode: 'PC', pcAimMode: 'MOUSE' }, { mouseScreen: { x: 640, y: 360 } });
   });
 });
+
+test('CoopManager serializers roundtrip enemies, projectiles, pickups, explosions, and room codes', () => {
+  const code = generateRoomCode(() => 0.2);
+  assert.equal(code.length, 6);
+  assert.equal(normalizeRoomCode(' ab-c1 23 '), 'ABC123');
+
+  const enemies = [{
+    id: 42,
+    kind: 'BOSS',
+    faction: 'BOSS',
+    bossKind: 'DALTON',
+    x: 1234.56,
+    y: 987.64,
+    hp: 1850,
+    maxHp: 2400,
+    facingRight: true,
+    shootCooldownMs: 320,
+    walkPhase: 2.345,
+    hitFlashMs: 45,
+    forceFieldActive: true,
+    forceFieldHp: 400,
+    forceFieldMaxHp: 520,
+    shieldRechargeMs: 0,
+    abilityTimerMs: 1200,
+    bohrOrbitAngle: 1.5,
+  }];
+  const roundEnemies = deserializeEnemies(serializeEnemies(enemies));
+  assert.equal(roundEnemies.length, 1);
+  assert.equal(roundEnemies[0].bossKind, 'DALTON');
+  assert.equal(roundEnemies[0].forceFieldHp, 400);
+
+  const projs = [{
+    id: 77,
+    x: 500.2,
+    y: 600.8,
+    vx: 420,
+    vy: -120,
+    fromPlayer: true,
+    damage: 35,
+    color: '#00E5FF',
+    radius: 9,
+    lifeMs: 1200,
+    kind: 'ATOMIC_SPHERE',
+    pierceChance: 0.25,
+    ownerId: 'guest_1',
+  }];
+  const roundProjs = deserializeProjectiles(serializeProjectiles(projs));
+  assert.equal(roundProjs.length, 1);
+  assert.equal(roundProjs[0].kind, 'ATOMIC_SPHERE');
+  assert.equal(roundProjs[0].ownerId, 'guest_1');
+
+  const pickups = [{ id: 15, x: 400, y: 500, kind: 'ELEMENT_CAPSULE', elementSymbol: 'Au', ageMs: 300 }];
+  const roundPickups = deserializePickups(serializePickups(pickups));
+  assert.equal(roundPickups[0].elementSymbol, 'Au');
+
+  const explosions = [{ id: 88, x: 100, y: 200, color: '#FF3D57', maxRadius: 110, ageMs: 50, durationMs: 420 }];
+  const roundExp = deserializeExplosions(serializeExplosions(explosions));
+  assert.equal(roundExp[0].maxRadius, 110);
+});
+
+test('Co-op Host simulates multi-target AI, processes guest shots/pickups, and keeps world live during modals', () => {
+  let now = 1000;
+  const sim = new GameSimulation({ nowFn: () => now });
+  sim.startMission();
+  sim.setCoopSession({ active: true, role: 'HOST' });
+  sim.setCoopRemotePlayers([{
+    userId: 'guest_1',
+    playerName: 'Aliado',
+    hero: 'DALTON',
+    heroStyle: 'NEON_CYBER',
+    x: 2650,
+    y: 1200,
+    displayX: 2650,
+    displayY: 1200,
+    hp: 100,
+    maxHp: 100,
+    alive: true,
+  }]);
+
+  // Modal open during co-op blocks local input only, does NOT pause shared world
+  sim.toggleSettings(true);
+  assert.equal(sim.isLocalInputBlocked(), true);
+  assert.equal(sim.isPaused(), false);
+  sim.toggleSettings(false);
+
+  // Zombie near guest moves toward guest (rightward) rather than distant Host at 1800
+  const zombie = {
+    ...sim.spawnSingleZombieForWave(1, PLAYER_SPAWN_X, PLAYER_SPAWN_Y, 0),
+    id: 7100,
+    x: 2280,
+    y: 1200,
+    shootCooldownMs: 99999,
+  };
+  sim.state.enemies = [zombie];
+  sim.state.pickups = [{ id: 7200, x: 2390, y: 1200, kind: 'ELEMENT_CAPSULE', elementSymbol: 'He', ageMs: 0 }];
+
+  sim.ingestCoopGuestEvents({
+    shots: [{ x: 2260, y: 1200, vx: 800, vy: 0, damage: 45, kind: 'STANDARD', ownerId: 'guest_1' }],
+    claimPickupIds: [7200],
+  });
+  assert.equal(sim.state.collectedElements.has('He'), true);
+  assert.equal(sim.state.pickups.length, 0);
+
+  now += 30;
+  sim.step(30, now);
+  const movedZ = sim.state.enemies.find((e) => e.id === 7100);
+  assert.ok(movedZ.x > 2280, 'Zombie must chase nearer remote teammate');
+  assert.ok(movedZ.hp < movedZ.maxHp, 'Ingested guest shot must hit enemy');
+});
+
+test('Co-op Guest emits shot/pickup callbacks, applies Host snapshots, and supports downed respawn', () => {
+  let now = 2000;
+  const sentShots = [];
+  const claimedIds = [];
+  const sim = new GameSimulation({
+    nowFn: () => now,
+    onCoopShotsFired: (shots) => sentShots.push(...shots),
+    onCoopPickupClaimed: (id) => claimedIds.push(id),
+  });
+  sim.startMission();
+  sim.setCoopSession({ active: true, role: 'GUEST' });
+  sim.setCoopRemotePlayers([{
+    userId: 'host_1',
+    playerName: 'Anfitrión',
+    hero: 'COMMANDO',
+    x: 1900,
+    y: 1200,
+    displayX: 1900,
+    displayY: 1200,
+    hp: 100,
+    maxHp: 100,
+    alive: true,
+  }]);
+
+  sim.applyCoopWorldSnapshot({
+    status: 'PLAYING',
+    waveNumber: 2,
+    waveRemainingToSpawn: 3,
+    bossesDefeatedCount: 0,
+    lastClearedBossWave: 0,
+    collectedElements: ['Li'],
+    unlockedBossHeroes: [],
+    enemies: [{ ...sim.spawnSingleZombieForWave(2, PLAYER_SPAWN_X, PLAYER_SPAWN_Y, 0), id: 8801, x: PLAYER_SPAWN_X + 120, y: PLAYER_SPAWN_Y }],
+    projectiles: [],
+    pickups: [{ id: 8802, x: PLAYER_SPAWN_X, y: PLAYER_SPAWN_Y, kind: 'ELEMENT_CAPSULE', elementSymbol: 'Be', ageMs: 0 }],
+    explosions: [],
+  });
+  assert.equal(sim.state.waveNumber, 2);
+  assert.equal(sim.state.pendingUpgradeCount, 1);
+  assert.equal(sim.state.collectedElements.has('Li'), true);
+
+  sim.setFiring(true);
+  now += 25;
+  sim.step(25, now);
+  assert.ok(sentShots.length >= 1, 'Guest firing must queue shots to Host');
+  assert.deepEqual(claimedIds, [8802]);
+  assert.equal(sim.state.collectedElements.has('Be'), true);
+
+  // Guest drops to 0 HP while Host is alive -> enters 12s downed state instead of GAME_OVER
+  sim.state.player.hp = 0;
+  now += 25;
+  sim.step(25, now);
+  assert.equal(sim.state.phase, 'PLAYING');
+  assert.equal(sim.state.coopDownedMs, 12000);
+
+  // Render world + radar safely with remote teammate
+  const noop = () => {};
+  const mockCtx = {
+    fillStyle: '', strokeStyle: '', lineWidth: 1, globalAlpha: 1, font: '',
+    textAlign: 'center', textBaseline: 'middle', lineCap: 'butt', lineDashOffset: 0, imageSmoothingEnabled: true,
+    save: noop, restore: noop, scale: noop, translate: noop, rotate: noop,
+    beginPath: noop, closePath: noop, moveTo: noop, lineTo: noop, bezierCurveTo: noop,
+    arc: noop, ellipse: noop, roundRect: noop, rect: noop, fillRect: noop, strokeRect: noop,
+    fill: noop, stroke: noop, setLineDash: noop, drawImage: noop, createPattern: () => null,
+    measureText: (t) => ({ width: String(t).length * 8 }), fillText: noop,
+  };
+  assert.doesNotThrow(() => {
+    renderWorld(mockCtx, 1280, 720, sim.state, 2000, { controlMode: 'PC' });
+    renderRadarMap(mockCtx, 228, 148, sim.state, true);
+  });
+
+  // Host enters downed respawn countdown then revives after 12s
+  sim.setCoopSession({ active: true, role: 'HOST' });
+  sim.state.enemies = [];
+  sim.state.waveRemainingToSpawn = 0;
+  sim.state.player.hp = 0;
+  sim.step(20, now + 20);
+  assert.equal(sim.state.phase, 'PLAYING');
+  assert.ok(sim.state.coopDownedMs > 11900);
+
+  for (let i = 0; i < 300; i++) {
+    now += 45;
+    sim.step(45, now);
+    if (sim.state.coopDownedMs === 0) break;
+  }
+  assert.equal(sim.state.coopDownedMs, 0);
+  assert.ok(sim.state.player.hp > 0);
+});
+
 

@@ -151,7 +151,17 @@ export function renderWorld(ctx, viewW, viewH, state, nowMs, settings = {}, uiOp
     drawEnemyEntity(ctx, enemy, isLocked, pulse);
   }
 
-  drawPlayerHero(ctx, state.player, pulse, styleTheme);
+  if (Array.isArray(state.coopRemotePlayers)) {
+    for (const rp of state.coopRemotePlayers) {
+      const rx = rp.displayX ?? rp.x ?? 0;
+      const ry = rp.displayY ?? rp.y ?? 0;
+      if (rx < camX - 180 || rx > camX + viewWorldW + 180) continue;
+      if (ry < camY - 180 || ry > camY + viewWorldH + 180) continue;
+      drawRemotePlayer(ctx, rp, pulse, nowMs);
+    }
+  }
+
+  drawPlayerHero(ctx, state.player, pulse, styleTheme, (state.coopDownedMs || 0) > 0);
 
   for (const proj of state.projectiles) {
     drawProjectile(ctx, proj, pulse);
@@ -635,8 +645,11 @@ function drawPickup(ctx, pickup, pulse) {
   }
 }
 
-function drawPlayerHero(ctx, player, pulse, styleTheme) {
+function drawPlayerHero(ctx, player, pulse, styleTheme, isDowned = false) {
   if (player.invulnMs > 0 && Math.floor(player.invulnMs / 70) % 2 === 0) return;
+
+  ctx.save();
+  if (isDowned) ctx.globalAlpha = 0.45;
 
   const legOffset = Math.hypot(player.vx, player.vy) > 10 ? Math.sin(player.walkAnimPhase) * 6 : 0;
   const px = player.x;
@@ -868,6 +881,71 @@ function drawPlayerHero(ctx, player, pulse, styleTheme) {
     drawCircle(ctx, gx + Math.cos(player.aimAngleRad) * 6, gy + Math.sin(player.aimAngleRad) * 6, 11);
     ctx.fill();
   }
+
+  ctx.restore();
+
+  if (isDowned) {
+    ctx.save();
+    ctx.font = '800 11.5px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
+    ctx.fillStyle = '#FF5252';
+    ctx.fillText('💀 CAÍDO', px, py - 42);
+    ctx.restore();
+  }
+}
+
+function drawRemotePlayer(ctx, rp, pulse, nowMs) {
+  const px = rp.displayX ?? rp.x ?? 0;
+  const py = rp.displayY ?? rp.y ?? 0;
+  const styleTheme = HERO_STYLE_THEMES[rp.heroStyle] || HERO_STYLE_THEMES.CLASSIC;
+  const isDowned = !rp.alive || (rp.hp || 0) <= 0;
+
+  const synthetic = {
+    x: px,
+    y: py,
+    vx: rp.vx || 0,
+    vy: rp.vy || 0,
+    aimAngleRad: rp.aimAngleRad || 0,
+    facingRight: rp.facingRight !== false,
+    invulnMs: 0,
+    muzzleFlashMs: rp.muzzleFlashMs || 0,
+    walkAnimPhase: rp.walkAnimPhase || 0,
+    shield: rp.shield || 0,
+    hero: PLAYABLE_HEROES[rp.hero] ? rp.hero : 'COMMANDO',
+    heroShieldActive: Boolean(rp.heroShieldActive),
+    heroShieldHp: rp.heroShieldHp || 0,
+    heroShieldMaxHp: Math.max(1, rp.heroShieldMaxHp || 120),
+    heroShieldRechargeMs: 0,
+    bohrElectronCount: 4,
+    heroOrbitAngle: nowMs * 0.0046,
+  };
+
+  drawPlayerHero(ctx, synthetic, pulse, styleTheme, false);
+
+  ctx.save();
+  if (isDowned) ctx.globalAlpha = 0.7;
+  const hpMax = Math.max(1, rp.maxHp || 100);
+  const ratio = clamp((rp.hp || 0) / hpMax, 0, 1);
+  const barW = 44;
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+  ctx.fillRect(px - barW / 2, py - 41, barW, 5);
+  ctx.fillStyle = isDowned ? '#FF5252' : '#00E5FF';
+  ctx.fillRect(px - barW / 2, py - 41, barW * ratio, 5);
+
+  const label = isDowned
+    ? `💀 ${String(rp.playerName || 'Aliado').slice(0, 16)}`
+    : String(rp.playerName || 'Aliado').slice(0, 16);
+  ctx.font = '800 11px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'bottom';
+  ctx.fillStyle = 'rgba(14, 19, 16, 0.78)';
+  const tw = ctx.measureText(label).width + 10;
+  drawRoundedRect(ctx, px - tw / 2, py - 60, tw, 16, 5);
+  ctx.fill();
+  ctx.fillStyle = isDowned ? '#FF8A80' : '#00E5FF';
+  ctx.fillText(label, px, py - 46);
+  ctx.restore();
 }
 
 function drawProjectile(ctx, proj, pulse) {
@@ -1438,6 +1516,19 @@ export function renderRadarMap(ctx, width, height, state, fullMap = false) {
     const r = enemy.kind === 'BOSS' ? (fullMap ? 8 : 4.5) : (fullMap ? 4 : 2.4);
     drawCircle(ctx, ox + enemy.x * sx, oy + enemy.y * sy, r);
     ctx.fill();
+  }
+
+  if (Array.isArray(state.coopRemotePlayers)) {
+    for (const rp of state.coopRemotePlayers) {
+      const rx = ox + (rp.displayX ?? rp.x ?? 0) * sx;
+      const ry = oy + (rp.displayY ?? rp.y ?? 0) * sy;
+      ctx.fillStyle = !rp.alive || (rp.hp || 0) <= 0 ? '#FF8A80' : '#00E5FF';
+      drawCircle(ctx, rx, ry, fullMap ? 5.5 : 3.2);
+      ctx.fill();
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = fullMap ? 1.5 : 1;
+      ctx.stroke();
+    }
   }
 
   const pHeroColor = (PLAYABLE_HEROES[state.player.hero] || PLAYABLE_HEROES.COMMANDO).accentColor;

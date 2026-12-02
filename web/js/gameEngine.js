@@ -105,6 +105,8 @@ export class GameSimulation {
     onTrackModeChange = () => {},
     onSaveProgress = () => {},
     onSyncRanking = () => {},
+    onCoopShotsFired = () => {},
+    onCoopPickupClaimed = () => {},
     rng = Math.random,
     nowFn = () => Date.now(),
   } = {}) {
@@ -112,6 +114,8 @@ export class GameSimulation {
     this.onTrackModeChange = onTrackModeChange;
     this.onSaveProgress = onSaveProgress;
     this.onSyncRanking = onSyncRanking;
+    this.onCoopShotsFired = onCoopShotsFired;
+    this.onCoopPickupClaimed = onCoopPickupClaimed;
     this.rng = rng;
     this.nowFn = nowFn;
 
@@ -225,6 +229,12 @@ export class GameSimulation {
       showRegistry: false,
       showSettings: false,
       showHeroSelect: false,
+      showCoopModal: false,
+      coopActive: false,
+      coopRole: null,
+      coopRemotePlayers: [],
+      coopDownedMs: 0,
+      heroStyle: this.settings.heroStyle,
       newlyUnlockedBoss: null,
       unlockedBossHeroes: new Set(),
       waveNumber: 1,
@@ -584,6 +594,135 @@ export class GameSimulation {
     this._syncAudioTrack();
   }
 
+  toggleCoopModal(open) {
+    this.clearMovementAndFire();
+    this.state.showCoopModal = Boolean(open);
+    if (open) this.state.showFullMap = false;
+    this._syncAudioTrack();
+  }
+
+  setCoopSession({ active, role }) {
+    this.state.coopActive = Boolean(active);
+    this.state.coopRole = active ? role : null;
+    this.state.coopDownedMs = 0;
+    if (!active) {
+      this.state.coopRemotePlayers = [];
+    }
+    this._syncAudioTrack();
+  }
+
+  setCoopRemotePlayers(players) {
+    this.state.coopRemotePlayers = Array.isArray(players) ? players : [];
+  }
+
+  ingestCoopGuestEvents({ shots = [], claimPickupIds = [] } = {}) {
+    const st = this.state;
+    if (!st.coopActive || st.coopRole !== 'HOST') return;
+    for (const s of shots) {
+      st.projectiles.push({
+        id: this._nextId(),
+        x: s.x,
+        y: s.y,
+        vx: s.vx,
+        vy: s.vy,
+        fromPlayer: true,
+        damage: s.damage,
+        color: s.color || '#FFD54F',
+        radius: s.radius || 6,
+        lifeMs: 1450,
+        kind: s.kind || 'STANDARD',
+        pierceChance: s.pierceChance || 0,
+        piercesLeft: (s.pierceChance || 0) > 0 ? 3 : 0,
+        blastScale: s.blastScale || 1,
+        trackingBoost: s.trackingBoost || 1,
+        hitEnemyIds: [],
+        ownerId: s.ownerId || null,
+      });
+    }
+    if (claimPickupIds.length) {
+      const claimSet = new Set(claimPickupIds);
+      const kept = [];
+      for (const p of st.pickups) {
+        if (claimSet.has(p.id)) {
+          if (p.kind === 'ELEMENT_CAPSULE' && p.elementSymbol && !st.collectedElements.has(p.elementSymbol)) {
+            st.collectedElements.add(p.elementSymbol);
+            st.score += 100;
+            st.bannerAnnouncement = `EQUIPO DESBLOQUEÓ [${p.elementSymbol}] (${st.collectedElements.size}/118)`;
+            this.bannerClearAtMs = this.nowFn() + 2600;
+          }
+        } else {
+          kept.push(p);
+        }
+      }
+      st.pickups = kept;
+    }
+  }
+
+  applyCoopWorldSnapshot(snapshot) {
+    const st = this.state;
+    if (!snapshot || !st.coopActive || st.coopRole !== 'GUEST') return;
+    const now = this.nowFn();
+
+    const prevWave = st.waveNumber;
+    const prevBosses = st.bossesDefeatedCount;
+    st.waveNumber = Math.max(1, snapshot.waveNumber || 1);
+    st.waveRemainingToSpawn = Math.max(0, snapshot.waveRemainingToSpawn || 0);
+    st.bossesDefeatedCount = Math.max(0, snapshot.bossesDefeatedCount || 0);
+    st.lastClearedBossWave = Math.max(0, snapshot.lastClearedBossWave || 0);
+
+    if (Array.isArray(snapshot.collectedElements)) {
+      for (const sym of snapshot.collectedElements) {
+        if (ELEMENTS_BY_SYMBOL.has(sym)) st.collectedElements.add(sym);
+      }
+    }
+    if (Array.isArray(snapshot.unlockedBossHeroes)) {
+      for (const h of snapshot.unlockedBossHeroes) {
+        if (BOSS_KINDS[h]) st.unlockedBossHeroes.add(h);
+      }
+    }
+    if (st.bossesDefeatedCount > prevBosses && st.bossesDefeatedCount >= 1) {
+      this.onPlaySfx('BOSS_ALERT');
+    }
+
+    st.enemies = Array.isArray(snapshot.enemies) ? snapshot.enemies : [];
+    st.pickups = Array.isArray(snapshot.pickups) ? snapshot.pickups : [];
+    st.explosions = Array.isArray(snapshot.explosions) ? snapshot.explosions : [];
+    st.bannerAnnouncement = snapshot.bannerAnnouncement || null;
+
+    const recentLocal = (st.projectiles || []).filter(
+      (p) => p.localPredicted && now - (p.createdAtMs || 0) < 200
+    );
+    const hostProjectiles = Array.isArray(snapshot.projectiles) ? snapshot.projectiles : [];
+    st.projectiles = [...hostProjectiles, ...recentLocal];
+
+    if (st.waveNumber > prevWave) {
+      if (st.phase === 'PLAYING') {
+        st.pendingUpgradeCount += 1;
+        this.onPlaySfx('UPGRADE_READY');
+      }
+      if (st.coopDownedMs > 0) {
+        st.coopDownedMs = 0;
+        st.player.hp = Math.round(st.player.maxHp * 0.75);
+        st.player.invulnMs = 2400;
+        st.player.x = PLAYER_SPAWN_X;
+        st.player.y = PLAYER_SPAWN_Y;
+      }
+    }
+
+    if (snapshot.status === 'GAME_OVER' && st.phase !== 'GAME_OVER') {
+      st.phase = 'GAME_OVER';
+      this.clearMovementAndFire();
+    } else if (snapshot.status === 'PLAYING' && st.phase === 'GAME_OVER') {
+      st.phase = 'PLAYING';
+      st.coopDownedMs = 0;
+      st.player.hp = st.player.maxHp;
+      st.player.x = PLAYER_SPAWN_X;
+      st.player.y = PLAYER_SPAWN_Y;
+      st.player.invulnMs = 2000;
+    }
+    this._syncAudioTrack();
+  }
+
   toggleHeroSelect(open) {
     this.clearMovementAndFire();
     this.state.showHeroSelect = Boolean(open);
@@ -603,7 +742,7 @@ export class GameSimulation {
   toggleFullMap() {
     this.clearMovementAndFire();
     const st = this.state;
-    if (!st.activeLab && st.phase === 'PLAYING' && !st.showRegistry && !st.showSettings && !st.showHeroSelect && st.pendingUpgradeChoices.length === 0) {
+    if (!st.activeLab && st.phase === 'PLAYING' && !st.showRegistry && !st.showSettings && !st.showHeroSelect && !st.showCoopModal && st.pendingUpgradeChoices.length === 0) {
       st.showFullMap = !st.showFullMap;
     }
     this._syncAudioTrack();
@@ -1036,12 +1175,15 @@ export class GameSimulation {
     const st = this.state;
     const activeGameplay =
       st.phase === 'PLAYING' &&
-      !st.activeLab &&
-      !st.showFullMap &&
-      !st.showRegistry &&
-      !st.showSettings &&
-      !st.showHeroSelect &&
-      st.pendingUpgradeChoices.length === 0;
+      (st.coopActive || (
+        !st.activeLab &&
+        !st.showFullMap &&
+        !st.showRegistry &&
+        !st.showSettings &&
+        !st.showHeroSelect &&
+        !st.showCoopModal &&
+        st.pendingUpgradeChoices.length === 0
+      ));
 
     if (!activeGameplay) {
       this.onTrackModeChange('SILENT');
@@ -1052,7 +1194,7 @@ export class GameSimulation {
     }
   }
 
-  isPaused() {
+  isLocalInputBlocked() {
     const st = this.state;
     return (
       st.phase !== 'PLAYING' ||
@@ -1061,12 +1203,32 @@ export class GameSimulation {
       st.showRegistry ||
       st.showSettings ||
       st.showHeroSelect ||
+      st.showCoopModal ||
+      st.pendingUpgradeChoices.length > 0 ||
+      st.coopDownedMs > 0
+    );
+  }
+
+  isPaused() {
+    const st = this.state;
+    if (st.coopActive) {
+      return st.phase !== 'PLAYING';
+    }
+    return (
+      st.phase !== 'PLAYING' ||
+      Boolean(st.activeLab) ||
+      st.showFullMap ||
+      st.showRegistry ||
+      st.showSettings ||
+      st.showHeroSelect ||
+      st.showCoopModal ||
       st.pendingUpgradeChoices.length > 0
     );
   }
 
   step(rawDtMs, nowMs = this.nowFn()) {
     const st = this.state;
+    st.heroStyle = this.settings.heroStyle;
     this._syncAudioTrack();
     if (this.isPaused()) return;
 
@@ -1075,13 +1237,30 @@ export class GameSimulation {
     const player = st.player;
     let banner = st.bannerAnnouncement;
 
+    // Co-op downed respawn countdown
+    if (st.coopActive && st.coopDownedMs > 0) {
+      st.coopDownedMs = Math.max(0, st.coopDownedMs - dtMs);
+      if (st.coopDownedMs === 0) {
+        player.hp = Math.max(1, Math.round(player.maxHp * 0.65));
+        player.invulnMs = 2400;
+        player.x = PLAYER_SPAWN_X;
+        player.y = PLAYER_SPAWN_Y;
+        banner = '¡REAPARECISTE JUNTO A TU ESCUADRÓN!';
+        this.bannerClearAtMs = nowMs + 2500;
+      }
+    }
+
+    const inputBlocked = this.isLocalInputBlocked();
+
     // 1. Player Movement
-    let dx = this.joystickVec.x;
-    let dy = this.joystickVec.y;
-    if (this.pressedKeys.has('A')) dx -= 1;
-    if (this.pressedKeys.has('D')) dx += 1;
-    if (this.pressedKeys.has('W')) dy -= 1;
-    if (this.pressedKeys.has('S')) dy += 1;
+    let dx = inputBlocked ? 0 : this.joystickVec.x;
+    let dy = inputBlocked ? 0 : this.joystickVec.y;
+    if (!inputBlocked) {
+      if (this.pressedKeys.has('A')) dx -= 1;
+      if (this.pressedKeys.has('D')) dx += 1;
+      if (this.pressedKeys.has('W')) dy -= 1;
+      if (this.pressedKeys.has('S')) dy += 1;
+    }
 
     const inputMag = hypot(dx, dy);
     player.slowMs = Math.max(0, player.slowMs - dtMs);
@@ -1168,7 +1347,7 @@ export class GameSimulation {
       ? this.settings.pcManualFire
       : this.settings.mobileManualFire;
     const autoFireWanted = !manualFireEnabled && (Boolean(nearestEnemy) || useMouseAim || inputMag > 0.1);
-    const shouldFire = this.isFiringHeld || autoFireWanted;
+    const shouldFire = !inputBlocked && (this.isFiringHeld || autoFireWanted);
 
     const weaponDef = WEAPON_TYPES.PISTOL;
     const baseFireMs =
@@ -1180,6 +1359,14 @@ export class GameSimulation {
 
     if (shouldFire && nowMs - this.lastShotTimeMs >= fireInterval) {
       this.lastShotTimeMs = nowMs;
+      const spawnedShots = [];
+      const pushShot = (shotObj) => {
+        const tagged = st.coopActive && st.coopRole === 'GUEST'
+          ? { ...shotObj, localPredicted: true, createdAtMs: nowMs }
+          : shotObj;
+        projectiles.push(tagged);
+        spawnedShots.push(shotObj);
+      };
       if (player.hero === 'COMMANDO') {
         const count = clamp(player.multiShotCount, 1, 5);
         const dmgScale = count === 1 ? 1.0 : count === 2 ? 0.88 : count === 3 ? 0.78 : count === 4 ? 0.72 : 0.68;
@@ -1189,7 +1376,7 @@ export class GameSimulation {
         for (let i = 0; i < count; i++) {
           const offset = (i - (count - 1) / 2) * angleStep;
           const shotAngle = aimAngle + offset;
-          projectiles.push({
+          pushShot({
             id: this._nextId(),
             x: player.x + Math.cos(shotAngle) * 28,
             y: player.y + Math.sin(shotAngle) * 28,
@@ -1215,7 +1402,7 @@ export class GameSimulation {
         const stepA = 0.14;
         for (let i = 0; i < count; i++) {
           const a = aimAngle + (i - (count - 1) / 2) * stepA;
-          projectiles.push({
+          pushShot({
             id: this._nextId(),
             x: player.x + Math.cos(a) * 28,
             y: player.y + Math.sin(a) * 28,
@@ -1238,7 +1425,7 @@ export class GameSimulation {
         const speed = 620 * player.schroTrackingBoost;
         for (let i = 0; i < count; i++) {
           const a = aimAngle + (i - (count - 1) / 2) * 0.22;
-          projectiles.push({
+          pushShot({
             id: this._nextId(),
             x: player.x + Math.cos(a) * 28,
             y: player.y + Math.sin(a) * 28,
@@ -1262,7 +1449,7 @@ export class GameSimulation {
         const dmg = Math.max(1, Math.floor(21 * player.damageMultiplier * dmgScale));
         for (let i = 0; i < count; i++) {
           const a = aimAngle + (i - (count - 1) / 2) * 0.14;
-          projectiles.push({
+          pushShot({
             id: this._nextId(),
             x: player.x + Math.cos(a) * 28,
             y: player.y + Math.sin(a) * 28,
@@ -1284,7 +1471,7 @@ export class GameSimulation {
         const dmg = Math.max(1, Math.floor(27 * player.damageMultiplier * player.ferHeartPower * dmgScale));
         for (let i = 0; i < count; i++) {
           const a = aimAngle + (i - (count - 1) / 2) * 0.15;
-          projectiles.push({
+          pushShot({
             id: this._nextId(),
             x: player.x + Math.cos(a) * 28,
             y: player.y + Math.sin(a) * 28,
@@ -1301,12 +1488,120 @@ export class GameSimulation {
         this.onPlaySfx('SHOOT_PLASMA');
         player.muzzleFlashMs = 75;
       }
+      if (st.coopActive && st.coopRole === 'GUEST' && spawnedShots.length) {
+        this.onCoopShotsFired(spawnedShots);
+      }
     }
 
-    // 4. Update Enemies & Bosses
+    // 3b. Co-op GUEST fast client loop (Host simulates enemies & waves authoritatively)
+    if (st.coopActive && st.coopRole === 'GUEST') {
+      const survivingLocal = [];
+      for (const proj of projectiles) {
+        const nx = proj.x + proj.vx * dtSec;
+        const ny = proj.y + proj.vy * dtSec;
+        const nextLife = proj.lifeMs - dtMs;
+        if (nextLife <= 0 || nx < 0 || nx > st.worldWidth || ny < 0 || ny > st.worldHeight) continue;
+        if (!proj.fromPlayer && player.hp > 0 && st.coopDownedMs === 0 && hypot(nx - player.x, ny - player.y) <= 22 + proj.radius && player.invulnMs === 0) {
+          if (proj.kind === 'LETHAL_HEART') {
+            const hasShield = player.shield > 0 || (player.hero === 'DALTON' && player.heroShieldActive && player.heroShieldHp > 0);
+            if (hasShield) {
+              player.shield = 0;
+              if (player.hero === 'DALTON' && player.heroShieldActive) {
+                player.heroShieldActive = false;
+                player.heroShieldHp = 0;
+                player.heroShieldRechargeMs = Math.max(15000, DALTON_SHIELD_COOLDOWN_MS - player.daltonShieldCooldownReductionMs);
+              }
+              player.invulnMs = 1100;
+            } else {
+              player.hp = 0;
+            }
+          } else {
+            this._applyDamageToPlayer(player, proj.damage);
+            if (proj.kind === 'FROST_BOLT') player.slowMs = 1600;
+          }
+          continue;
+        }
+        survivingLocal.push({ ...proj, x: nx, y: ny, lifeMs: nextLife });
+      }
+      if (player.hp > 0 && st.coopDownedMs === 0) {
+        for (const enemy of st.enemies) {
+          const eDef = ENEMY_KINDS[enemy.kind];
+          if (eDef && hypot(player.x - enemy.x, player.y - enemy.y) < eDef.radius + 20 && player.invulnMs === 0) {
+            const touchDmg = enemy.kind === 'BOSS' ? 22 : enemy.kind === 'KAMIKAZE_ZOMBIE' ? 24 : enemy.kind === 'ZOMBIE_BRUTE' ? 14 : 10;
+            this._applyDamageToPlayer(player, touchDmg);
+          }
+        }
+        for (const p of st.pickups) {
+          if (hypot(p.x - player.x, p.y - player.y) <= 38) {
+            this.onPlaySfx('CAPSULE_PICKUP');
+            this.onCoopPickupClaimed(p.id);
+            if (p.kind === 'MEDKIT') {
+              player.hp = Math.min(player.maxHp, player.hp + 24);
+              banner = '+24 SALUD (VENDAJE)';
+              this.bannerClearAtMs = nowMs + 2000;
+            } else if (p.kind === 'ELEMENT_CAPSULE' && p.elementSymbol && !st.collectedElements.has(p.elementSymbol)) {
+              st.collectedElements.add(p.elementSymbol);
+              st.score += 100;
+              banner = `ELEMENTO DESBLOQUEADO: [${p.elementSymbol}]`;
+              this.bannerClearAtMs = nowMs + 2600;
+            }
+          }
+        }
+      }
+      if (player.hp <= 0 && st.coopDownedMs === 0) {
+        const anyRemoteAlive = st.coopRemotePlayers.some((rp) => rp.alive && rp.hp > 0);
+        if (anyRemoteAlive) {
+          st.coopDownedMs = 12000;
+          banner = '💀 CAÍSTE — REAPARECES EN 12s';
+          this.bannerClearAtMs = nowMs + 3000;
+        }
+      }
+      let nearbyLab = null;
+      let minLabDist = 145;
+      for (const lab of st.labs) {
+        const d = hypot(lab.x - player.x, lab.y - player.y);
+        if (d <= minLabDist) { minLabDist = d; nearbyLab = lab; }
+      }
+      st.projectiles = survivingLocal;
+      st.explosions = explosions;
+      st.nearbyLab = nearbyLab;
+      st.lockedTargetEnemyId = nearestEnemy ? nearestEnemy.id : null;
+      if (banner && nowMs > this.bannerClearAtMs) banner = null;
+      st.bannerAnnouncement = banner;
+      return;
+    }
+
+    // 4. Update Enemies & Bosses (Multi-target in Co-op Host mode)
+    const aliveTargets = [];
+    if (player.hp > 0 && st.coopDownedMs === 0) {
+      aliveTargets.push({ x: player.x, y: player.y, isLocal: true });
+    }
+    if (st.coopActive && st.coopRemotePlayers.length) {
+      for (const rp of st.coopRemotePlayers) {
+        if (rp.alive && rp.hp > 0) {
+          aliveTargets.push({
+            x: rp.displayX ?? rp.x,
+            y: rp.displayY ?? rp.y,
+            isLocal: false,
+          });
+        }
+      }
+    }
+    const pickNearestTarget = (x, y) => {
+      if (!aliveTargets.length) return { x: player.x, y: player.y, isLocal: true };
+      let best = aliveTargets[0];
+      let bestD = hypot(best.x - x, best.y - y);
+      for (let i = 1; i < aliveTargets.length; i++) {
+        const d = hypot(aliveTargets[i].x - x, aliveTargets[i].y - y);
+        if (d < bestD) { bestD = d; best = aliveTargets[i]; }
+      }
+      return best;
+    };
     const updatedEnemies = [];
     for (const enemy of st.enemies) {
       const enemyDef = ENEMY_KINDS[enemy.kind];
+      const tgt = pickNearestTarget(enemy.x, enemy.y);
+      const distToTarget = hypot(tgt.x - enemy.x, tgt.y - enemy.y);
       const distToPlayer = hypot(player.x - enemy.x, player.y - enemy.y);
       let ex = enemy.x;
       let ey = enemy.y;
@@ -1322,10 +1617,10 @@ export class GameSimulation {
 
       if (enemy.kind === 'BOSS' && enemy.bossKind) {
         const boss = BOSS_KINDS[enemy.bossKind];
-        const safeDist = Math.max(1, distToPlayer);
-        const dirX = (player.x - enemy.x) / safeDist;
-        const dirY = (player.y - enemy.y) / safeDist;
-        if (distToPlayer > 170) {
+        const safeDist = Math.max(1, distToTarget);
+        const dirX = (tgt.x - enemy.x) / safeDist;
+        const dirY = (tgt.y - enemy.y) / safeDist;
+        if (distToTarget > 170) {
           ex += dirX * boss.speed * dtSec;
           ey += dirY * boss.speed * dtSec;
         }
@@ -1343,7 +1638,7 @@ export class GameSimulation {
           if (Math.floor(abilityTimer / 5200) > Math.floor(prevAbility / 5200) && st.enemies.length < 18) {
             const escortKind = this.rng() < 0.5 ? 'TOXIC_ZOMBIE' : 'HAZMAT_BOMBER';
             const escortDef = ENEMY_KINDS[escortKind];
-            const [esx, esy] = this.pickDistantSpawnCoords(player.x, player.y, 720, 960);
+            const [esx, esy] = this.pickDistantSpawnCoords(tgt.x, tgt.y, 720, 960);
             const escortHp = escortDef.maxHp + st.waveNumber * 5;
             updatedEnemies.push({
               id: this._nextId(),
@@ -1370,7 +1665,7 @@ export class GameSimulation {
             });
           }
           if (cooldown === 0) {
-            const baseAngle = Math.atan2(player.y - ey, player.x - ex);
+            const baseAngle = Math.atan2(tgt.y - ey, tgt.x - ex);
             for (const off of [-0.36, -0.18, 0, 0.18, 0.36]) {
               const a = baseAngle + off;
               projectiles.push({
@@ -1391,7 +1686,7 @@ export class GameSimulation {
           }
         } else if (enemy.bossKind === 'SCHRODINGER') {
           if (cooldown === 0) {
-            const baseAngle = Math.atan2(player.y - ey, player.x - ex);
+            const baseAngle = Math.atan2(tgt.y - ey, tgt.x - ex);
             for (const off of [-0.26, 0, 0.26]) {
               const a = baseAngle + off;
               projectiles.push({
@@ -1420,7 +1715,7 @@ export class GameSimulation {
             [ex + Math.cos(orbitAngle * 1.55 + 2.9) * 124, ey + Math.sin(orbitAngle * 1.55 + 2.9) * 124],
             [ex + Math.cos(orbitAngle * 1.55 + 5.0) * 124, ey + Math.sin(orbitAngle * 1.55 + 5.0) * 124],
           ];
-          if (player.invulnMs === 0) {
+          if (player.invulnMs === 0 && player.hp > 0 && st.coopDownedMs === 0) {
             for (const [epx, epy] of electronPositions) {
               if (hypot(epx - player.x, epy - player.y) < 34) {
                 const res = this._applyDamageToPlayer(player, 20);
@@ -1455,7 +1750,7 @@ export class GameSimulation {
         } else if (enemy.bossKind === 'PROFE_FER') {
           orbitAngle += dtSec * 2.8;
           if (cooldown === 0) {
-            const baseAngle = Math.atan2(player.y - ey, player.x - ex);
+            const baseAngle = Math.atan2(tgt.y - ey, tgt.x - ex);
             for (const off of [-0.32, -0.16, 0, 0.16, 0.32]) {
               const a = baseAngle + off;
               projectiles.push({
@@ -1477,9 +1772,9 @@ export class GameSimulation {
         }
       } else {
         const speedBoost = 1 + (st.waveNumber - 1) * 0.032;
-        const safeDist = Math.max(1, distToPlayer);
-        const dirX = (player.x - enemy.x) / safeDist;
-        const dirY = (player.y - enemy.y) / safeDist;
+        const safeDist = Math.max(1, distToTarget);
+        const dirX = (tgt.x - enemy.x) / safeDist;
+        const dirY = (tgt.y - enemy.y) / safeDist;
         const preferredDist =
           enemy.kind === 'KAMIKAZE_ZOMBIE' ? 18 :
           enemy.kind === 'TOXIC_ZOMBIE' || enemy.kind === 'HAZMAT_BOMBER' ? 34 :
@@ -1487,14 +1782,14 @@ export class GameSimulation {
           enemy.kind === 'SPITTER_ZOMBIE' ? 275 :
           enemy.kind === 'ZOMBIE_SOLDIER' ? 195 : 230;
 
-        if (distToPlayer > preferredDist) {
+        if (distToTarget > preferredDist) {
           ex += dirX * enemyDef.speed * speedBoost * dtSec;
           ey += dirY * enemyDef.speed * speedBoost * dtSec;
           walkPhase += dtSec * (enemy.kind === 'KAMIKAZE_ZOMBIE' ? 9 : 4);
         }
 
-        if (cooldown === 0 && distToPlayer < 580 && enemy.kind !== 'TOXIC_ZOMBIE' && enemy.kind !== 'KAMIKAZE_ZOMBIE') {
-          const shotAngle = Math.atan2(player.y - enemy.y, player.x - enemy.x);
+        if (cooldown === 0 && distToTarget < 580 && enemy.kind !== 'TOXIC_ZOMBIE' && enemy.kind !== 'KAMIKAZE_ZOMBIE') {
+          const shotAngle = Math.atan2(tgt.y - enemy.y, tgt.x - enemy.x);
           if (enemy.kind === 'SPITTER_ZOMBIE') {
             for (const off of [-0.14, 0.14]) {
               const a = shotAngle + off;
@@ -1572,7 +1867,7 @@ export class GameSimulation {
         st.obstacles
       );
 
-      if (distToPlayer < enemyDef.radius + 20) {
+      if (player.hp > 0 && st.coopDownedMs === 0 && distToPlayer < enemyDef.radius + 20) {
         if (enemy.kind === 'KAMIKAZE_ZOMBIE') {
           kamikazeDetonatedOnPlayer = true;
           this.onPlaySfx('KAMIKAZE_BOOM');
@@ -1595,6 +1890,10 @@ export class GameSimulation {
             this.bannerClearAtMs = nowMs + 2800;
           }
         }
+      } else if (enemy.kind === 'KAMIKAZE_ZOMBIE' && !tgt.isLocal && distToTarget < enemyDef.radius + 20) {
+        kamikazeDetonatedOnPlayer = true;
+        this.onPlaySfx('KAMIKAZE_BOOM');
+        explosions.push({ id: this._nextId(), x: rx, y: ry, color: '#FF3D57', maxRadius: 110, ageMs: 0, durationMs: 420 });
       }
 
       if (!kamikazeDetonatedOnPlayer) {
@@ -1602,7 +1901,7 @@ export class GameSimulation {
           ...enemy,
           x: rx,
           y: ry,
-          facingRight: player.x >= rx,
+          facingRight: tgt.x >= rx,
           shootCooldownMs: cooldown,
           walkPhase,
           hitFlashMs: Math.max(0, enemy.hitFlashMs - dtMs),
@@ -1961,10 +2260,28 @@ export class GameSimulation {
       banner = null;
     }
 
-    const died = player.hp <= 0;
+    let died = player.hp <= 0;
+    if (died && st.coopActive) {
+      const anyRemoteAlive = st.coopRemotePlayers.some((rp) => rp.alive && rp.hp > 0);
+      if (anyRemoteAlive) {
+        if (st.coopDownedMs === 0) {
+          st.coopDownedMs = 12000;
+          banner = '💀 CAÍSTE — REAPARECES EN 12s';
+          this.bannerClearAtMs = nowMs + 3000;
+        }
+        died = false;
+      }
+    }
     const bossWasAliveOnDeath = died && updatedEnemies.some((e) => e.kind === 'BOSS');
     const unlockedNewElement = newElements.size > st.collectedElements.size;
     const advancedWave = wave !== st.waveNumber;
+    if (advancedWave && st.coopActive && st.coopDownedMs > 0) {
+      st.coopDownedMs = 0;
+      player.hp = Math.max(1, Math.round(player.maxHp * 0.75));
+      player.invulnMs = 2400;
+      player.x = PLAYER_SPAWN_X;
+      player.y = PLAYER_SPAWN_Y;
+    }
     const beatBoss = nextBossesDefeated > st.bossesDefeatedCount;
     const openHeroModalNow = !died && newlyUnlockedBossThisTick !== null;
     if (openHeroModalNow) this.clearMovementAndFire();

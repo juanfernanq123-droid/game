@@ -94,6 +94,106 @@
         "acquiredUpgrades",
         "updatedAt"
       ]
+    },
+    "CoopRoom": {
+      "title": "CoopRoom",
+      "description": "Sala cooperativa en tiempo real donde el anfitrión sincroniza enemigos, oleadas, jefes, proyectiles y botín compartido.",
+      "type": "object",
+      "properties": {
+        "roomCode": { "type": "string" },
+        "hostId": { "type": "string" },
+        "hostName": { "type": "string" },
+        "status": { "type": "string" },
+        "waveNumber": { "type": "integer" },
+        "waveRemainingToSpawn": { "type": "integer" },
+        "bossesDefeatedCount": { "type": "integer" },
+        "lastClearedBossWave": { "type": "integer" },
+        "worldTick": { "type": "integer" },
+        "collectedElements": { "type": "array", "items": { "type": "string" } },
+        "unlockedBossHeroes": { "type": "array", "items": { "type": "string" } },
+        "bannerAnnouncement": { "type": "string" },
+        "enemiesJson": { "type": "string" },
+        "projectilesJson": { "type": "string" },
+        "pickupsJson": { "type": "string" },
+        "explosionsJson": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "roomCode",
+        "hostId",
+        "hostName",
+        "status",
+        "waveNumber",
+        "waveRemainingToSpawn",
+        "bossesDefeatedCount",
+        "lastClearedBossWave",
+        "worldTick",
+        "collectedElements",
+        "unlockedBossHeroes",
+        "bannerAnnouncement",
+        "enemiesJson",
+        "projectilesJson",
+        "pickupsJson",
+        "explosionsJson",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CoopPlayer": {
+      "title": "CoopPlayer",
+      "description": "Estado en vivo de cada jugador conectado a una sala cooperativa.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "playerName": { "type": "string" },
+        "hero": { "type": "string" },
+        "heroStyle": { "type": "string" },
+        "x": { "type": "number" },
+        "y": { "type": "number" },
+        "vx": { "type": "number" },
+        "vy": { "type": "number" },
+        "aimAngleRad": { "type": "number" },
+        "facingRight": { "type": "boolean" },
+        "hp": { "type": "integer" },
+        "maxHp": { "type": "integer" },
+        "shield": { "type": "integer" },
+        "heroShieldActive": { "type": "boolean" },
+        "heroShieldHp": { "type": "integer" },
+        "heroShieldMaxHp": { "type": "integer" },
+        "muzzleFlashMs": { "type": "integer" },
+        "walkAnimPhase": { "type": "number" },
+        "kills": { "type": "integer" },
+        "alive": { "type": "boolean" },
+        "pendingShotsJson": { "type": "string" },
+        "claimPickupIdsJson": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "playerName",
+        "hero",
+        "heroStyle",
+        "x",
+        "y",
+        "vx",
+        "vy",
+        "aimAngleRad",
+        "facingRight",
+        "hp",
+        "maxHp",
+        "shield",
+        "heroShieldActive",
+        "heroShieldHp",
+        "heroShieldMaxHp",
+        "muzzleFlashMs",
+        "walkAnimPhase",
+        "kills",
+        "alive",
+        "pendingShotsJson",
+        "claimPickupIdsJson",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -108,6 +208,14 @@
     "/users/{userId}/progress/{progressId}": {
       "schema": { "$ref": "#/entities/PlayerProgress" },
       "description": "Estado guardado automáticamente de la partida y colección del usuario."
+    },
+    "/coop_rooms/{roomId}": {
+      "schema": { "$ref": "#/entities/CoopRoom" },
+      "description": "Salas multijugador en tiempo real en el mismo mundo."
+    },
+    "/coop_rooms/{roomId}/players/{playerId}": {
+      "schema": { "$ref": "#/entities/CoopPlayer" },
+      "description": "Estado sincronizado de los jugadores dentro de una sala."
     }
   }
 }

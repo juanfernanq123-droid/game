@@ -51,6 +51,7 @@
               <button type="button" id="btn-hud-settings" class="hud-pill-btn">⚙ AJUSTES</button>
               <button type="button" id="btn-hud-ranking" class="hud-pill-btn emerald">🏆 RANKING (<span id="hud-rank-count">0</span>)</button>
               <button type="button" id="btn-hud-hero" class="hud-pill-btn cyan">🧬 <span id="hud-hero-label">COMANDO (1/5)</span></button>
+              <button type="button" id="btn-hud-coop" class="hud-pill-btn amber">👥 <span id="hud-coop-label">CO-OP</span></button>
             </div>
           </div>
 
@@ -155,6 +156,7 @@
             <div class="briefing-actions">
               <button type="button" id="btn-start-mission" class="btn-emerald grow">▶ ¡INICIAR!</button>
               <button type="button" id="btn-new-mission" class="btn-outline orange hidden">NUEVA</button>
+              <button type="button" id="btn-briefing-coop" class="btn-outline amber">👥 CO-OP</button>
               <button type="button" id="btn-briefing-heroes" class="btn-outline cyan">🧬</button>
               <button type="button" id="btn-briefing-ranking" class="btn-outline cyan">🏆 RANKING</button>
               <button type="button" id="btn-briefing-settings" class="btn-outline amber">⚙</button>
@@ -197,7 +199,7 @@
             <div class="fullmap-sidebar">
               <div class="cyan-text small-label">LABORATORIOS Y DISTANCIA</div>
               <div id="fullmap-labs-list" class="fullmap-labs-list"></div>
-              <div class="muted-label small-label">● Blanco: Tú • ● Rojo: Zombies • ● Grande: Jefe • ● Cian: Elemento</div>
+              <div class="muted-label small-label">● Blanco: Tú • ● Cian claro: Aliados • ● Rojo: Zombies • ● Grande: Jefe • ● Cian: Elemento</div>
               <button type="button" id="btn-close-fullmap-cta" class="btn-amber full">CERRAR MAPA [M]</button>
             </div>
           </div>
@@ -376,6 +378,58 @@
           </div>
           <div id="heroes-unlock-banner" class="lab-card hidden"></div>
           <div id="heroes-grid" class="heroes-grid"></div>
+        </div>
+      </div>
+
+      <!-- Co-op Multiplayer Lobby Modal -->
+      <div id="coop-modal" class="modal-backdrop hidden">
+        <div class="modal-panel coop-panel">
+          <div class="row-between">
+            <h2 class="amber-text">👥 MULTIJUGADOR CO-OP (MISMO MUNDO)</h2>
+            <button type="button" id="btn-close-coop" class="btn-icon">✕</button>
+          </div>
+          <div class="lab-card">
+            <div class="row-between">
+              <span class="cyan-text small-label">TRANSPORTE EN VIVO</span>
+              <span id="coop-transport-badge" class="profile-badge">LOCAL</span>
+            </div>
+            <p id="coop-room-status-box" class="muted-copy">
+              Crea una sala y comparte el código o enlace para combatir juntos en el mismo mapa en tiempo real.
+            </p>
+          </div>
+
+          <div id="coop-lobby-controls" class="coop-lobby-controls">
+            <label class="slider-label">
+              <span class="small-label muted-label">TU NOMBRE EN EL ESCUADRÓN</span>
+              <input id="coop-name-input" class="tactical-input" type="text" maxlength="40" placeholder="Tu nombre (Ej: Soldado Alfa)" autocomplete="off" />
+            </label>
+            <button type="button" id="btn-coop-create" class="btn-emerald full">⚡ CREAR SALA Y GENERAR CÓDIGO</button>
+            <div class="coop-join-row">
+              <input id="coop-code-input" class="tactical-input coop-code-input" type="text" maxlength="12" placeholder="CÓDIGO (EJ: CHEM42)" autocomplete="off" />
+              <button type="button" id="btn-coop-join" class="btn-cyan">UNIRSE</button>
+            </div>
+          </div>
+
+          <div id="coop-active-room-card" class="lab-card success-card hidden">
+            <div class="row-between">
+              <div>
+                <div class="small-label muted-label">CÓDIGO DE SALA ACTIVA</div>
+                <div id="coop-room-code-display" class="coop-code-pill">------</div>
+              </div>
+              <div class="coop-active-meta">
+                <span id="coop-role-badge" class="rarity-badge" style="background:#FFB300">ANFITRIÓN</span>
+                <button type="button" id="btn-coop-copy-link" class="btn-outline cyan small">🔗 COPIAR ENLACE</button>
+              </div>
+            </div>
+            <div class="cyan-text small-label">ESCUADRÓN CONECTADO</div>
+            <div id="coop-players-list" class="coop-players-list"></div>
+            <div class="row-gap">
+              <button type="button" id="btn-coop-play" class="btn-emerald grow">▶ VOLVER AL COMBATE</button>
+              <button type="button" id="btn-coop-leave" class="btn-outline crimson">SALIR DE SALA</button>
+            </div>
+          </div>
+
+          <div id="coop-error-msg" class="small-label hidden"></div>
         </div>
       </div>
 
