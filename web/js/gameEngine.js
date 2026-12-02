@@ -1,9 +1,10 @@
 import {
   BOSS_KINDS,
-  BOSS_ORDER,
   CORE_ELEMENT_POOL,
+  DALTON_SHIELD_COOLDOWN_MS,
   ENEMY_KINDS,
   EXTENDED_ELEMENT_POOL,
+  HERO_STYLE_THEMES,
   JUNGLE_DECOR,
   LAB_DEFINITIONS,
   PLAYABLE_HEROES,
@@ -15,6 +16,8 @@ import {
   WORLD_HEIGHT,
   WORLD_OBSTACLES,
   WORLD_WIDTH,
+  bossForWave,
+  factionForBossCount,
   maxAtomicNumberForBossTier,
 } from './constants.js';
 import { ALL_ELEMENTS, ELEMENTS_BY_SYMBOL } from './elements.js';
@@ -28,7 +31,7 @@ function hypot(dx, dy) {
 }
 
 export function waveZombieTarget(wave) {
-  return Math.min(95, 6 + wave * 3 + Math.floor((wave * wave) / 3));
+  return Math.min(110, 6 + wave * 3 + Math.floor((wave * wave) / 3));
 }
 
 export function resolveObstacleCollision(x, y, radius, obstacles) {
@@ -132,9 +135,12 @@ export class GameSimulation {
       mobileCameraZoom: clamp(Number(initialSettings.mobileCameraZoom ?? 1.0), 0.70, 1.40),
       pcHudScale: clamp(Number(initialSettings.pcHudScale ?? 1.0), 0.80, 1.25),
       mobileHudScale: clamp(Number(initialSettings.mobileHudScale ?? 0.90), 0.75, 1.15),
-      pcAimMode: initialSettings.pcAimMode === 'MOUSE' ? 'MOUSE' : 'AUTO',
+      pcAimMode: initialSettings.pcAimMode === 'AUTO' ? 'AUTO' : 'MOUSE',
+      pcManualFire: initialSettings.pcManualFire ?? true,
+      mobileManualFire: initialSettings.mobileManualFire ?? true,
       pcShowHints: initialSettings.pcShowHints ?? true,
       mobileShowOrientationTip: initialSettings.mobileShowOrientationTip ?? true,
+      heroStyle: HERO_STYLE_THEMES[initialSettings.heroStyle] ? initialSettings.heroStyle : 'CLASSIC',
     };
 
     this.state = this._createInitialState('BRIEFING');
@@ -147,6 +153,8 @@ export class GameSimulation {
 
   _createPlayerState(overrides = {}) {
     const heroId = overrides.hero && PLAYABLE_HEROES[overrides.hero] ? overrides.hero : 'COMMANDO';
+    const isDalton = heroId === 'DALTON';
+    const maxShieldHp = overrides.heroShieldMaxHp ?? 120;
     return {
       x: PLAYER_SPAWN_X,
       y: PLAYER_SPAWN_Y,
@@ -158,7 +166,6 @@ export class GameSimulation {
       maxHp: 100,
       shield: 0,
       weapon: 'PISTOL',
-      specialAmmo: 0,
       invulnMs: 0,
       slowMs: 0,
       muzzleFlashMs: 0,
@@ -167,8 +174,27 @@ export class GameSimulation {
       damageMultiplier: 1.0,
       fireRateMultiplier: 1.0,
       luckBonus: 0.0,
+      // Commando-only shot modifiers
+      bulletSizeMultiplier: 1.0,
+      multiShotCount: 1,
+      pierceChance: 0.0,
+      // Boss-hero exclusive upgrade stats
+      daltonShotCount: 3,
+      daltonShieldCooldownReductionMs: 0,
+      schroCatCount: 1,
+      schroBlastScale: 1.0,
+      schroTrackingBoost: 1.0,
+      bohrElectronCount: 4,
+      bohrSpinBoost: 1.0,
+      bohrBoltCount: 2,
+      ferHeartCount: 3,
+      ferHeartPower: 1.0,
+      // Hero & shield runtime state
       hero: heroId,
-      heroShieldActive: heroId === 'DALTON',
+      heroShieldActive: isDalton,
+      heroShieldHp: isDalton ? maxShieldHp : 0,
+      heroShieldMaxHp: maxShieldHp,
+      heroShieldRechargeMs: 0,
       heroAbilityTimerMs: 0,
       heroOrbitAngle: 0,
       heroOrbitHitCooldownMs: 0,
@@ -177,7 +203,7 @@ export class GameSimulation {
   }
 
   _createInitialState(phase = 'BRIEFING') {
-    const wave1 = this.buildWaveInitialBatch(1, PLAYER_SPAWN_X, PLAYER_SPAWN_Y);
+    const wave1 = this.buildWaveInitialBatch(1, PLAYER_SPAWN_X, PLAYER_SPAWN_Y, 0);
     const total1 = waveZombieTarget(1);
     const normalCount = wave1.filter((e) => e.kind !== 'BOSS').length;
     return {
@@ -210,6 +236,7 @@ export class GameSimulation {
       score: 0,
       enemiesDefeated: 0,
       collectedElements: new Set(),
+      pendingUpgradeCount: 0,
       pendingUpgradeChoices: [],
       acquiredUpgrades: [],
       nextUpgradeKillsTarget: 12,
@@ -241,6 +268,7 @@ export class GameSimulation {
     if (restoredBossCount >= 1) restoredHeroes.add('DALTON');
     if (restoredBossCount >= 2) restoredHeroes.add('SCHRODINGER');
     if (restoredBossCount >= 3) restoredHeroes.add('BOHR');
+    if (restoredBossCount >= 4) restoredHeroes.add('PROFE_FER');
 
     const candidateHero = PLAYABLE_HEROES[saved.activeHero] ? saved.activeHero : 'COMMANDO';
     const heroDef = PLAYABLE_HEROES[candidateHero];
@@ -252,16 +280,32 @@ export class GameSimulation {
     const restoredPlayer = this._createPlayerState({
       hp: maxHp,
       maxHp,
-      shield: clamp(Number(saved.shield || 0), 0, 100),
-      speedMultiplier: clamp(Number(saved.speedMultiplier || 1), 1.0, 1.65),
-      damageMultiplier: clamp(Number(saved.damageMultiplier || 1), 1.0, 2.2),
-      fireRateMultiplier: clamp(Number(saved.fireRateMultiplier || 1), 1.0, 1.75),
-      luckBonus: clamp(Number(saved.luckBonus || 0), 0.0, 0.3),
+      shield: clamp(Number(saved.shield || 0), 0, 120),
+      speedMultiplier: clamp(Number(saved.speedMultiplier || 1), 1.0, 1.75),
+      damageMultiplier: clamp(Number(saved.damageMultiplier || 1), 0.7, 2.5),
+      fireRateMultiplier: clamp(Number(saved.fireRateMultiplier || 1), 0.45, 1.85),
+      luckBonus: clamp(Number(saved.luckBonus || 0), 0.0, 0.35),
+      bulletSizeMultiplier: clamp(Number(saved.bulletSizeMultiplier || 1), 1.0, 2.4),
+      multiShotCount: clamp(Number(saved.multiShotCount || 1), 1, 5),
+      pierceChance: clamp(Number(saved.pierceChance || 0), 0, 0.85),
+      daltonShotCount: clamp(Number(saved.daltonShotCount || 3), 3, 5),
+      daltonShieldCooldownReductionMs: clamp(Number(saved.daltonShieldCooldownReductionMs || 0), 0, 20000),
+      schroCatCount: clamp(Number(saved.schroCatCount || 1), 1, 3),
+      schroBlastScale: clamp(Number(saved.schroBlastScale || 1), 1, 2.1),
+      schroTrackingBoost: clamp(Number(saved.schroTrackingBoost || 1), 1, 1.85),
+      bohrElectronCount: clamp(Number(saved.bohrElectronCount || 4), 4, 7),
+      bohrSpinBoost: clamp(Number(saved.bohrSpinBoost || 1), 1, 1.85),
+      bohrBoltCount: clamp(Number(saved.bohrBoltCount || 2), 2, 4),
+      ferHeartCount: clamp(Number(saved.ferHeartCount || 3), 3, 5),
+      ferHeartPower: clamp(Number(saved.ferHeartPower || 1), 1, 1.8),
       hero: activeHero,
       heroShieldActive: activeHero === 'DALTON',
+      heroShieldHp: activeHero === 'DALTON' ? 120 : 0,
+      heroShieldMaxHp: 120,
+      heroShieldRechargeMs: 0,
     });
 
-    const batch = this.buildWaveInitialBatch(restoredWave, restoredPlayer.x, restoredPlayer.y);
+    const batch = this.buildWaveInitialBatch(restoredWave, restoredPlayer.x, restoredPlayer.y, restoredBossCount);
     const total = waveZombieTarget(restoredWave);
     const normalCount = batch.filter((e) => e.kind !== 'BOSS').length;
 
@@ -277,6 +321,7 @@ export class GameSimulation {
       this.state.enemiesDefeated = Math.max(0, Number(saved.enemiesDefeated || 0));
       this.state.collectedElements = validCollected;
       this.state.upgradeTier = Math.max(0, Number(saved.upgradeTier || 0));
+      this.state.pendingUpgradeCount = Math.max(0, Number(saved.pendingUpgradeCount || 0));
       this.state.nextUpgradeKillsTarget = Math.max(12, Number(saved.nextUpgradeKillsTarget || 12));
       this.state.acquiredUpgrades = restoredUpgrades;
       this.state.hasSavedProgress =
@@ -307,21 +352,26 @@ export class GameSimulation {
     return [bestX, bestY];
   }
 
-  spawnSingleZombieForWave(wave, playerX, playerY) {
+  spawnSingleZombieForWave(wave, playerX, playerY, bossesDefeatedCount = this.state?.bossesDefeatedCount || 0) {
     const [sx, sy] = this.pickDistantSpawnCoords(playerX, playerY, 780, 1180);
     const roll = this.rng();
+    const kamikazeChance = wave >= 2 ? Math.min(0.16, 0.08 + wave * 0.005) : 0.05;
     let kind = 'ZOMBIE_SOLDIER';
-    if (wave >= 4 && roll < Math.min(0.22, 0.08 + wave * 0.015)) kind = 'ZOMBIE_BRUTE';
-    else if (wave >= 3 && roll < 0.34) kind = 'HAZMAT_BOMBER';
-    else if (wave >= 2 && roll < 0.50) kind = 'FROST_ZOMBIE';
-    else if (roll < 0.68) kind = 'SPITTER_ZOMBIE';
-    else if (roll < 0.85) kind = 'TOXIC_ZOMBIE';
+    if (roll < kamikazeChance) kind = 'KAMIKAZE_ZOMBIE';
+    else if (wave >= 4 && roll < kamikazeChance + Math.min(0.20, 0.08 + wave * 0.012)) kind = 'ZOMBIE_BRUTE';
+    else if (wave >= 3 && roll < kamikazeChance + 0.34) kind = 'HAZMAT_BOMBER';
+    else if (wave >= 2 && roll < kamikazeChance + 0.50) kind = 'FROST_ZOMBIE';
+    else if (roll < kamikazeChance + 0.68) kind = 'SPITTER_ZOMBIE';
+    else if (roll < kamikazeChance + 0.85) kind = 'TOXIC_ZOMBIE';
 
     const def = ENEMY_KINDS[kind];
-    const scaledHp = Math.floor(def.maxHp * (1 + (wave - 1) * 0.09));
+    const faction = factionForBossCount(bossesDefeatedCount);
+    const factionHpMult = faction === 'VAMPIRE' ? 1.24 : faction === 'ALIEN' ? 1.12 : 1.0;
+    const scaledHp = Math.floor(def.maxHp * factionHpMult * (1 + (wave - 1) * 0.10));
     return {
       id: this._nextId(),
       kind,
+      faction,
       bossKind: null,
       x: sx,
       y: sy,
@@ -347,11 +397,12 @@ export class GameSimulation {
     const [sx, sy] = this.pickDistantSpawnCoords(playerX, playerY, 820, 1100);
     const boss = BOSS_KINDS[bossKindId];
     const cycle = Math.max(0, Math.floor(wave / 10) - 1);
-    const scaledHp = Math.floor(boss.maxHp * (1 + cycle * 0.28));
-    const daltonShieldMax = bossKindId === 'DALTON' ? 520 + cycle * 220 : 0;
+    const scaledHp = Math.floor(boss.maxHp * (1 + cycle * 0.22));
+    const daltonShieldMax = bossKindId === 'DALTON' ? 520 + cycle * 180 : 0;
     return {
       id: this._nextId(),
       kind: 'BOSS',
+      faction: 'BOSS',
       bossKind: bossKindId,
       x: sx,
       y: sy,
@@ -373,16 +424,16 @@ export class GameSimulation {
     };
   }
 
-  buildWaveInitialBatch(wave, playerX, playerY) {
+  buildWaveInitialBatch(wave, playerX, playerY, bossesDefeatedCount = 0) {
     const total = waveZombieTarget(wave);
     const initialCount = Math.min(total, 8 + wave);
     const list = [];
     for (let i = 0; i < initialCount; i++) {
-      list.push(this.spawnSingleZombieForWave(wave, playerX, playerY));
+      list.push(this.spawnSingleZombieForWave(wave, playerX, playerY, bossesDefeatedCount));
     }
-    if (wave % 10 === 0) {
-      const bossIdx = (Math.floor(wave / 10) - 1) % 3;
-      list.push(this.spawnBoss(BOSS_ORDER[bossIdx], playerX, playerY, wave));
+    const bossKindId = bossForWave(wave);
+    if (bossKindId) {
+      list.push(this.spawnBoss(bossKindId, playerX, playerY, wave));
     }
     return list;
   }
@@ -416,7 +467,7 @@ export class GameSimulation {
     this.bannerClearAtMs = this.nowFn() + 3600;
     if (this.state.hasSavedProgress) {
       const wave = Math.max(1, this.state.waveNumber);
-      const batch = this.buildWaveInitialBatch(wave, PLAYER_SPAWN_X, PLAYER_SPAWN_Y);
+      const batch = this.buildWaveInitialBatch(wave, PLAYER_SPAWN_X, PLAYER_SPAWN_Y, this.state.bossesDefeatedCount);
       const total = waveZombieTarget(wave);
       const normalCount = batch.filter((e) => e.kind !== 'BOSS').length;
       const boss = batch.find((e) => e.kind === 'BOSS')?.bossKind;
@@ -427,6 +478,11 @@ export class GameSimulation {
       this.state.player.hp = this.state.player.maxHp;
       this.state.player.invulnMs = 0;
       this.state.player.slowMs = 0;
+      if (this.state.player.hero === 'DALTON') {
+        this.state.player.heroShieldActive = true;
+        this.state.player.heroShieldHp = this.state.player.heroShieldMaxHp;
+        this.state.player.heroShieldRechargeMs = 0;
+      }
       this.state.enemies = batch;
       this.state.projectiles = [];
       this.state.pickups = [];
@@ -434,11 +490,12 @@ export class GameSimulation {
       this.state.waveRemainingToSpawn = Math.max(0, total - normalCount);
       this.state.waveCooldownMs = 0;
       this.state.diedAgainstBoss = false;
+      this.state.pendingUpgradeChoices = [];
       this.state.showFullMap = false;
       this.state.showSettings = false;
       this.state.showHeroSelect = false;
       this.state.bannerAnnouncement = boss
-        ? `¡CONTINUANDO OLEADA ${wave} — JEFE ${BOSS_KINDS[boss].displayName}!`
+        ? `¡CONTINUANDO OLEADA ${wave} — ${BOSS_KINDS[boss].displayName}!`
         : `¡PROGRESO CARGADO — OLEADA ${wave}!`;
     } else {
       this.state = this._createInitialState('PLAYING');
@@ -449,7 +506,7 @@ export class GameSimulation {
   restartMission() {
     this.clearMovementAndFire();
     const targetWave = this.getCheckpointWave();
-    const batch = this.buildWaveInitialBatch(targetWave, PLAYER_SPAWN_X, PLAYER_SPAWN_Y);
+    const batch = this.buildWaveInitialBatch(targetWave, PLAYER_SPAWN_X, PLAYER_SPAWN_Y, this.state.bossesDefeatedCount);
     const total = waveZombieTarget(targetWave);
     const normalCount = batch.filter((e) => e.kind !== 'BOSS').length;
     this.bannerClearAtMs = this.nowFn() + 3600;
@@ -462,6 +519,11 @@ export class GameSimulation {
     this.state.player.hp = this.state.player.maxHp;
     this.state.player.invulnMs = 0;
     this.state.player.slowMs = 0;
+    if (this.state.player.hero === 'DALTON') {
+      this.state.player.heroShieldActive = true;
+      this.state.player.heroShieldHp = this.state.player.heroShieldMaxHp;
+      this.state.player.heroShieldRechargeMs = 0;
+    }
     this.state.enemies = batch;
     this.state.projectiles = [];
     this.state.pickups = [];
@@ -547,6 +609,25 @@ export class GameSimulation {
     this._syncAudioTrack();
   }
 
+  openNextUpgradeDraft() {
+    const st = this.state;
+    if (st.phase !== 'PLAYING' || st.pendingUpgradeCount <= 0) return false;
+    if (st.pendingUpgradeChoices.length > 0) return true;
+    this.clearMovementAndFire();
+    st.showFullMap = false;
+    st.showRegistry = false;
+    st.showSettings = false;
+    st.showHeroSelect = false;
+    st.pendingUpgradeChoices = this.generateThreeUpgradeCards(st.player.luckBonus, st.player);
+    this._syncAudioTrack();
+    return true;
+  }
+
+  cancelUpgradeDraft() {
+    this.state.pendingUpgradeChoices = [];
+    this._syncAudioTrack();
+  }
+
   selectPlayableHero(heroId) {
     const hero = PLAYABLE_HEROES[heroId];
     if (!hero) return false;
@@ -555,6 +636,8 @@ export class GameSimulation {
     this.bannerClearAtMs = this.nowFn() + 2600;
     this.state.player.hero = heroId;
     this.state.player.heroShieldActive = heroId === 'DALTON';
+    this.state.player.heroShieldHp = heroId === 'DALTON' ? this.state.player.heroShieldMaxHp : 0;
+    this.state.player.heroShieldRechargeMs = 0;
     this.state.player.heroAbilityTimerMs = 0;
     this.state.player.heroOrbitHitCooldownMs = 0;
     this.state.showHeroSelect = false;
@@ -567,14 +650,16 @@ export class GameSimulation {
 
   rewardChallengeSuccess(isFinalTier) {
     this.bannerClearAtMs = this.nowFn() + 3400;
-    const weaponId = isFinalTier ? 'PLASMA' : 'HEAVY_MG';
-    const ammo = isFinalTier ? 60 : 95;
     this.state.score += 400;
-    this.state.player.weapon = weaponId;
-    this.state.player.specialAmmo = ammo;
     this.state.player.hp = Math.min(this.state.player.maxHp, this.state.player.hp + 25);
-    this.state.player.shield = Math.min(100, this.state.player.shield + 20);
-    this.state.bannerAnnouncement = `¡RECOMPENSA: ${WEAPON_TYPES[weaponId].label} + ESCUDO QUÍMICO!`;
+    this.state.player.shield = Math.min(120, this.state.player.shield + (isFinalTier ? 30 : 18));
+    if (isFinalTier) {
+      this.state.pendingUpgradeCount += 1;
+      this.onPlaySfx('UPGRADE_READY');
+      this.state.bannerAnnouncement = '¡RECOMPENSA: +1 MEJORA ACUMULADA Y ESCUDO!';
+    } else {
+      this.state.bannerAnnouncement = '¡ACIERTO QUÍMICO: +ESCUDO Y SALUD!';
+    }
     this.onSaveProgress(this.state, false);
   }
 
@@ -587,36 +672,23 @@ export class GameSimulation {
 
     switch (card.statKind) {
       case 'SPEED': {
-        const d = r === 'COMUN' ? 0.05 : r === 'RARO' ? 0.10 : 0.16;
-        p.speedMultiplier = Math.min(1.65, p.speedMultiplier + d);
+        const d = r === 'COMUN' ? 0.05 : r === 'RARO' ? 0.09 : 0.14;
+        p.speedMultiplier = Math.min(1.75, p.speedMultiplier + d);
         break;
       }
       case 'DAMAGE': {
-        const d = r === 'COMUN' ? 0.08 : r === 'RARO' ? 0.15 : 0.25;
-        p.damageMultiplier = Math.min(2.20, p.damageMultiplier + d);
+        const d = r === 'COMUN' ? 0.07 : r === 'RARO' ? 0.13 : 0.21;
+        p.damageMultiplier = Math.min(2.40, p.damageMultiplier + d);
         break;
       }
       case 'LUCK': {
-        const d = r === 'COMUN' ? 0.02 : r === 'RARO' ? 0.05 : 0.09;
-        p.luckBonus = Math.min(0.30, p.luckBonus + d);
+        const d = r === 'COMUN' ? 0.02 : r === 'RARO' ? 0.05 : 0.08;
+        p.luckBonus = Math.min(0.35, p.luckBonus + d);
         break;
       }
       case 'FIRE_RATE': {
-        const d = r === 'COMUN' ? 0.05 : r === 'RARO' ? 0.10 : 0.18;
-        p.fireRateMultiplier = Math.min(1.75, p.fireRateMultiplier + d);
-        break;
-      }
-      case 'ARSENAL': {
-        if (r === 'COMUN') {
-          p.weapon = 'HEAVY_MG';
-          p.specialAmmo += 40;
-        } else if (r === 'RARO') {
-          p.weapon = 'HEAVY_MG';
-          p.specialAmmo += 85;
-        } else {
-          p.weapon = 'PLASMA';
-          p.specialAmmo += 50;
-        }
+        const d = r === 'COMUN' ? 0.05 : r === 'RARO' ? 0.09 : 0.15;
+        p.fireRateMultiplier = Math.min(1.85, p.fireRateMultiplier + d);
         break;
       }
       case 'ARMOR': {
@@ -626,22 +698,95 @@ export class GameSimulation {
         } else if (r === 'RARO') {
           p.maxHp = Math.min(350, p.maxHp + 18);
           p.hp = Math.min(p.maxHp, p.hp + 25);
-          p.shield = Math.min(100, p.shield + 15);
+          p.shield = Math.min(120, p.shield + 15);
         } else {
-          p.maxHp = Math.min(350, p.maxHp + 30);
+          p.maxHp = Math.min(350, p.maxHp + 28);
           p.hp = Math.min(p.maxHp, p.hp + 40);
-          p.shield = Math.min(100, p.shield + 30);
+          p.shield = Math.min(120, p.shield + 28);
         }
+        break;
+      }
+      // Commando-only weapon style upgrades
+      case 'HEAVY_CALIBER': {
+        const dmgBoost = r === 'COMUN' ? 0.14 : r === 'RARO' ? 0.23 : 0.34;
+        const sizeBoost = r === 'COMUN' ? 0.22 : r === 'RARO' ? 0.34 : 0.48;
+        const rofPenalty = r === 'COMUN' ? 0.08 : r === 'RARO' ? 0.11 : 0.14;
+        p.damageMultiplier = Math.min(2.50, p.damageMultiplier + dmgBoost);
+        p.bulletSizeMultiplier = Math.min(2.40, p.bulletSizeMultiplier + sizeBoost);
+        p.fireRateMultiplier = Math.max(0.45, p.fireRateMultiplier - rofPenalty);
+        break;
+      }
+      case 'MULTISHOT': {
+        p.multiShotCount = Math.min(5, p.multiShotCount + 1);
+        break;
+      }
+      case 'PIERCE': {
+        const pBoost = r === 'COMUN' ? 0.12 : r === 'RARO' ? 0.20 : 0.30;
+        p.pierceChance = Math.min(0.85, p.pierceChance + pBoost);
+        break;
+      }
+      // Dalton exclusive upgrades
+      case 'DALTON_SPREAD': {
+        p.daltonShotCount = Math.min(5, p.daltonShotCount + 1);
+        break;
+      }
+      case 'DALTON_SHIELD_REGEN': {
+        const red = r === 'COMUN' ? 3500 : r === 'RARO' ? 6000 : 9000;
+        p.daltonShieldCooldownReductionMs = Math.min(20000, p.daltonShieldCooldownReductionMs + red);
+        p.heroShieldMaxHp = Math.min(220, p.heroShieldMaxHp + (r === 'COMUN' ? 15 : r === 'RARO' ? 25 : 40));
+        if (p.heroShieldActive) p.heroShieldHp = p.heroShieldMaxHp;
+        break;
+      }
+      case 'DALTON_CORE': {
+        const d = r === 'COMUN' ? 0.10 : r === 'RARO' ? 0.18 : 0.28;
+        p.damageMultiplier = Math.min(2.40, p.damageMultiplier + d);
+        break;
+      }
+      // Schrödinger exclusive upgrades
+      case 'SCHRO_SWARM': {
+        p.schroCatCount = Math.min(3, p.schroCatCount + 1);
+        break;
+      }
+      case 'SCHRO_BLAST': {
+        const b = r === 'COMUN' ? 0.18 : r === 'RARO' ? 0.30 : 0.45;
+        p.schroBlastScale = Math.min(2.10, p.schroBlastScale + b);
+        break;
+      }
+      case 'SCHRO_TRACKING': {
+        const tr = r === 'COMUN' ? 0.14 : r === 'RARO' ? 0.24 : 0.36;
+        p.schroTrackingBoost = Math.min(1.85, p.schroTrackingBoost + tr);
+        break;
+      }
+      // Bohr exclusive upgrades
+      case 'BOHR_ELECTRON': {
+        p.bohrElectronCount = Math.min(7, p.bohrElectronCount + 1);
+        break;
+      }
+      case 'BOHR_SPIN': {
+        const sp = r === 'COMUN' ? 0.15 : r === 'RARO' ? 0.25 : 0.38;
+        p.bohrSpinBoost = Math.min(1.85, p.bohrSpinBoost + sp);
+        break;
+      }
+      case 'BOHR_BOLT': {
+        p.bohrBoltCount = Math.min(4, p.bohrBoltCount + 1);
+        break;
+      }
+      // Profe Fer exclusive upgrades
+      case 'FER_HEART_WAVE': {
+        p.ferHeartCount = Math.min(5, p.ferHeartCount + 1);
+        break;
+      }
+      case 'FER_AURA': {
+        const fp = r === 'COMUN' ? 0.12 : r === 'RARO' ? 0.22 : 0.32;
+        p.ferHeartPower = Math.min(1.80, p.ferHeartPower + fp);
         break;
       }
     }
 
-    const nextTier = this.state.upgradeTier + 1;
-    const nextKillsNeeded = this.state.enemiesDefeated + 14 + nextTier * 10;
+    this.state.pendingUpgradeCount = Math.max(0, this.state.pendingUpgradeCount - 1);
+    this.state.upgradeTier += 1;
     this.state.pendingUpgradeChoices = [];
     this.state.acquiredUpgrades.push(card);
-    this.state.upgradeTier = nextTier;
-    this.state.nextUpgradeKillsTarget = nextKillsNeeded;
     this.state.hasSavedProgress = true;
     this.state.bannerAnnouncement = `MEJORA [${card.rarity.label}]: ${card.title}`;
 
@@ -658,6 +803,30 @@ export class GameSimulation {
     return UPGRADE_RARITIES.COMUN;
   }
 
+  _getEligibleStatKinds(player = this.state.player) {
+    const pool = ['SPEED', 'LUCK', 'FIRE_RATE', 'ARMOR'];
+    if (player.hero === 'COMMANDO') {
+      pool.push('HEAVY_CALIBER', 'DAMAGE');
+      if (player.multiShotCount < 5) pool.push('MULTISHOT');
+      if (player.pierceChance < 0.85) pool.push('PIERCE');
+    } else if (player.hero === 'DALTON') {
+      pool.push('DALTON_CORE');
+      if (player.daltonShotCount < 5) pool.push('DALTON_SPREAD');
+      if (player.daltonShieldCooldownReductionMs < 20000) pool.push('DALTON_SHIELD_REGEN');
+    } else if (player.hero === 'SCHRODINGER') {
+      pool.push('SCHRO_BLAST', 'SCHRO_TRACKING');
+      if (player.schroCatCount < 3) pool.push('SCHRO_SWARM');
+    } else if (player.hero === 'BOHR') {
+      pool.push('BOHR_SPIN');
+      if (player.bohrElectronCount < 7) pool.push('BOHR_ELECTRON');
+      if (player.bohrBoltCount < 4) pool.push('BOHR_BOLT');
+    } else if (player.hero === 'PROFE_FER') {
+      pool.push('FER_AURA', 'DAMAGE');
+      if (player.ferHeartCount < 5) pool.push('FER_HEART_WAVE');
+    }
+    return pool;
+  }
+
   _buildUpgradeCard(idx, statKind, rarity) {
     const r = rarity.id;
     let title = '';
@@ -666,33 +835,90 @@ export class GameSimulation {
     switch (statKind) {
       case 'SPEED':
         if (r === 'COMUN') [title, description, badgeText] = ['Botas Tácticas', '+5% Velocidad de movimiento', '+5% VEL'];
-        else if (r === 'RARO') [title, description, badgeText] = ['Propulsor Ligero', '+10% Velocidad de movimiento', '+10% VEL'];
-        else [title, description, badgeText] = ['Turbo Adrenalina', '+16% Velocidad de movimiento', '+16% VEL'];
+        else if (r === 'RARO') [title, description, badgeText] = ['Propulsor Ligero', '+9% Velocidad de movimiento', '+9% VEL'];
+        else [title, description, badgeText] = ['Turbo Adrenalina', '+14% Velocidad de movimiento', '+14% VEL'];
         break;
       case 'DAMAGE':
-        if (r === 'COMUN') [title, description, badgeText] = ['Pólvora Reforzada', '+8% Daño de disparo', '+8% DAÑO'];
-        else if (r === 'RARO') [title, description, badgeText] = ['Núcleo Corrosivo', '+15% Daño de disparo', '+15% DAÑO'];
-        else [title, description, badgeText] = ['Munición Antimateria', '+25% Daño de disparo', '+25% DAÑO'];
+        if (r === 'COMUN') [title, description, badgeText] = ['Pólvora Reforzada', '+7% Daño de disparo', '+7% DAÑO'];
+        else if (r === 'RARO') [title, description, badgeText] = ['Núcleo Corrosivo', '+13% Daño de disparo', '+13% DAÑO'];
+        else [title, description, badgeText] = ['Munición Antimateria', '+21% Daño de disparo', '+21% DAÑO'];
         break;
       case 'LUCK':
         if (r === 'COMUN') [title, description, badgeText] = ['Radar de Botín', '+2% Suerte en cápsulas y cartas', '+2% SUERTE'];
         else if (r === 'RARO') [title, description, badgeText] = ['Imán Químico', '+5% Suerte en botín y rarezas', '+5% SUERTE'];
-        else [title, description, badgeText] = ['Factor Cuántico', '+9% Suerte de cápsulas y legendarias', '+9% SUERTE'];
+        else [title, description, badgeText] = ['Factor Cuántico', '+8% Suerte de cápsulas y legendarias', '+8% SUERTE'];
         break;
       case 'FIRE_RATE':
         if (r === 'COMUN') [title, description, badgeText] = ['Gatillo Ágil', '+5% Cadencia de disparo', '+5% CAD'];
-        else if (r === 'RARO') [title, description, badgeText] = ['Recámara Rápida', '+10% Cadencia de disparo', '+10% CAD'];
-        else [title, description, badgeText] = ['Sobrecarga Láser', '+18% Cadencia de disparo', '+18% CAD'];
-        break;
-      case 'ARSENAL':
-        if (r === 'COMUN') [title, description, badgeText] = ['Caja Heavy MG', 'Equipa Heavy MG (+40 balas)', 'HMG +40'];
-        else if (r === 'RARO') [title, description, badgeText] = ['Arsenal Pesado', 'Equipa Heavy MG (+85 balas)', 'HMG +85'];
-        else [title, description, badgeText] = ['Núcleo de Plasma', 'Equipa Cañón Plasma (+50 cargas)', 'PLASMA +50'];
+        else if (r === 'RARO') [title, description, badgeText] = ['Recámara Rápida', '+9% Cadencia de disparo', '+9% CAD'];
+        else [title, description, badgeText] = ['Sobrecarga Láser', '+15% Cadencia de disparo', '+15% CAD'];
         break;
       case 'ARMOR':
         if (r === 'COMUN') [title, description, badgeText] = ['Chaleco Kevlar', '+10 Salud Máxima y +15 curación', '+10 HP'];
         else if (r === 'RARO') [title, description, badgeText] = ['Placa Compuesta', '+18 Salud Máx, +25 cura y +15 Escudo', '+18 HP / ESC'];
-        else [title, description, badgeText] = ['Exoesqueleto Alfa', '+30 Salud Máx, +40 cura y +30 Escudo', '+30 HP / +30 ESC'];
+        else [title, description, badgeText] = ['Exoesqueleto Alfa', '+28 Salud Máx, +40 cura y +28 Escudo', '+28 HP / +28 ESC'];
+        break;
+      case 'HEAVY_CALIBER':
+        if (r === 'COMUN') [title, description, badgeText] = ['Calibre Pesado I', 'Balas +22% más grandes y +14% daño (-8% cadencia)', '+DAÑO / -CAD'];
+        else if (r === 'RARO') [title, description, badgeText] = ['Calibre Pesado II', 'Balas +34% más grandes y +23% daño (-11% cadencia)', '+DAÑO / -CAD'];
+        else [title, description, badgeText] = ['Munición Colosal', 'Balas +48% más grandes y +34% daño (-14% cadencia)', 'BALA XL'];
+        break;
+      case 'MULTISHOT':
+        [title, description, badgeText] = [
+          'Disparo Múltiple',
+          'Dispara +1 bala adicional (hasta máx. 5) con ligera dispersión fija',
+          '+1 BALA',
+        ];
+        break;
+      case 'PIERCE':
+        if (r === 'COMUN') [title, description, badgeText] = ['Punta Perforante I', '+12% prob. de que tus balas atraviesen enemigos', '+12% PERF'];
+        else if (r === 'RARO') [title, description, badgeText] = ['Punta Perforante II', '+20% prob. de atravesar hacia el enemigo detrás', '+20% PERF'];
+        else [title, description, badgeText] = ['Proyectil Espectral', '+30% prob. de atravesar múltiples enemigos', '+30% PERF'];
+        break;
+      case 'DALTON_SPREAD':
+        [title, description, badgeText] = ['Enlace Multiatómico', '+1 esfera atómica extra por ráfaga (máx. 5)', '+1 ESFERA'];
+        break;
+      case 'DALTON_SHIELD_REGEN':
+        if (r === 'COMUN') [title, description, badgeText] = ['Estabilizador de Campo I', '+15 escudo máx y -3.5s recarga tras romperse', '-3.5s ESCUDO'];
+        else if (r === 'RARO') [title, description, badgeText] = ['Estabilizador de Campo II', '+25 escudo máx y -6s recarga tras romperse', '-6s ESCUDO'];
+        else [title, description, badgeText] = ['Núcleo de Dalton', '+40 escudo máx y -9s recarga tras romperse', '-9s ESCUDO'];
+        break;
+      case 'DALTON_CORE':
+        if (r === 'COMUN') [title, description, badgeText] = ['Fisión Estable', '+10% daño de esferas atómicas', '+10% ÁTOMO'];
+        else if (r === 'RARO') [title, description, badgeText] = ['Isótopo Cargado', '+18% daño de esferas atómicas', '+18% ÁTOMO'];
+        else [title, description, badgeText] = ['Fusión Crítica', '+28% daño de esferas atómicas', '+28% ÁTOMO'];
+        break;
+      case 'SCHRO_SWARM':
+        [title, description, badgeText] = ['Paradoja Felina', 'Lanza +1 Gato Cuántico extra por ataque (máx. 3)', '+1 GATO'];
+        break;
+      case 'SCHRO_BLAST':
+        if (r === 'COMUN') [title, description, badgeText] = ['Caja Inestable', '+18% radio y daño en área al detonar gatos', '+18% ÁREA'];
+        else if (r === 'RARO') [title, description, badgeText] = ['Superposición Crítica', '+30% radio y daño en área al detonar gatos', '+30% ÁREA'];
+        else [title, description, badgeText] = ['Colapso de Onda', '+45% radio y daño explosivo cuántico', '+45% ÁREA'];
+        break;
+      case 'SCHRO_TRACKING':
+        if (r === 'COMUN') [title, description, badgeText] = ['Rastreo Cuántico I', '+14% velocidad y giro teledirigido de gatos', '+14% RASTREO'];
+        else if (r === 'RARO') [title, description, badgeText] = ['Rastreo Cuántico II', '+24% velocidad y giro teledirigido de gatos', '+24% RASTREO'];
+        else [title, description, badgeText] = ['Instinto Entrelazado', '+36% velocidad y seguimiento cuántico', '+36% RASTREO'];
+        break;
+      case 'BOHR_ELECTRON':
+        [title, description, badgeText] = ['Nivel Energético +1', 'Agrega +1 electrón orbital alrededor de Bohr (máx. 7)', '+1 ELECTRÓN'];
+        break;
+      case 'BOHR_SPIN':
+        if (r === 'COMUN') [title, description, badgeText] = ['Salto Cuántico I', '+15% velocidad de giro orbital y daño', '+15% GIRO'];
+        else if (r === 'RARO') [title, description, badgeText] = ['Salto Cuántico II', '+25% velocidad de giro orbital y daño', '+25% GIRO'];
+        else [title, description, badgeText] = ['Resonancia Orbital', '+38% velocidad de giro orbital y daño', '+38% GIRO'];
+        break;
+      case 'BOHR_BOLT':
+        [title, description, badgeText] = ['Emisión de Fotones', '+1 rayo orbital extra por disparo (máx. 4)', '+1 RAYO'];
+        break;
+      case 'FER_HEART_WAVE':
+        [title, description, badgeText] = ['Pulso Magistral', '+1 corazón energético adicional por ráfaga (máx. 5)', '+1 CORAZÓN'];
+        break;
+      case 'FER_AURA':
+        if (r === 'COMUN') [title, description, badgeText] = ['Lección Magistral', '+12% potencia y tamaño de corazones', '+12% PODER'];
+        else if (r === 'RARO') [title, description, badgeText] = ['Cátedra Química', '+22% potencia y tamaño de corazones', '+22% PODER'];
+        else [title, description, badgeText] = ['Autoridad Absoluta', '+32% potencia de corazones de Profe Fer', '+32% PODER'];
         break;
     }
     return {
@@ -705,8 +931,8 @@ export class GameSimulation {
     };
   }
 
-  generateThreeUpgradeCards(luckBonus) {
-    const pool = [...UPGRADE_STAT_KINDS];
+  generateThreeUpgradeCards(luckBonus, player = this.state.player) {
+    const pool = this._getEligibleStatKinds(player);
     for (let i = pool.length - 1; i > 0; i--) {
       const j = Math.floor(this.rng() * (i + 1));
       [pool[i], pool[j]] = [pool[j], pool[i]];
@@ -715,14 +941,26 @@ export class GameSimulation {
   }
 
   _applyDamageToPlayer(player, dmg) {
-    const mitigated = player.hero === 'DALTON' && player.heroShieldActive
-      ? Math.max(1, Math.floor(dmg * 0.35))
-      : dmg;
-    const absorbed = Math.min(player.shield, mitigated);
-    const hpDamage = mitigated - absorbed;
+    if (player.hero === 'DALTON' && player.heroShieldActive && player.heroShieldHp > 0) {
+      const remaining = player.heroShieldHp - dmg;
+      if (remaining <= 0) {
+        player.heroShieldHp = 0;
+        player.heroShieldActive = false;
+        player.heroShieldRechargeMs = Math.max(15000, DALTON_SHIELD_COOLDOWN_MS - player.daltonShieldCooldownReductionMs);
+        player.invulnMs = 600;
+        return 'DALTON_SHIELD_BROKEN';
+      }
+      player.heroShieldHp = remaining;
+      player.invulnMs = 450;
+      return 'DALTON_SHIELD_ABSORBED';
+    }
+
+    const absorbed = Math.min(player.shield, dmg);
+    const hpDamage = dmg - absorbed;
     player.shield -= absorbed;
     player.hp = Math.max(0, player.hp - hpDamage);
     player.invulnMs = 550;
+    return 'HP_OR_SHIELD';
   }
 
   pickUndiscoveredElement(excluded, maxAllowedAtomicNumber) {
@@ -762,8 +1000,7 @@ export class GameSimulation {
           });
         }
       }
-      pickups.push({ id: this._nextId(), x: enemy.x, y: enemy.y + 30, kind: 'PLASMA', elementSymbol: null, ageMs: 0 });
-      if (this.rng() < 0.65) {
+      if (this.rng() < 0.70) {
         pickups.push({ id: this._nextId(), x: enemy.x, y: enemy.y - 30, kind: 'MEDKIT', elementSymbol: null, ageMs: 0 });
       }
       return;
@@ -771,14 +1008,11 @@ export class GameSimulation {
 
     const isBrute = enemy.kind === 'ZOMBIE_BRUTE';
     const elementChance = isBrute
-      ? Math.min(0.35, 0.20 + luckBonus * 0.35)
-      : Math.min(0.18, 0.075 + luckBonus * 0.35);
+      ? Math.min(0.36, 0.22 + luckBonus * 0.35)
+      : Math.min(0.19, 0.08 + luckBonus * 0.35);
     const medkitChance = isBrute
-      ? 0.03
-      : Math.min(0.038, 0.015 + luckBonus * 0.06);
-    const weaponChance = isBrute
-      ? 0.065
-      : Math.min(0.09, 0.035 + luckBonus * 0.14);
+      ? 0.035
+      : Math.min(0.04, 0.015 + luckBonus * 0.06);
 
     const roll = this.rng();
     if (roll < elementChance) {
@@ -795,9 +1029,6 @@ export class GameSimulation {
       }
     } else if (roll < elementChance + medkitChance) {
       pickups.push({ id: this._nextId(), x: enemy.x, y: enemy.y, kind: 'MEDKIT', elementSymbol: null, ageMs: 0 });
-    } else if (roll < elementChance + medkitChance + weaponChance) {
-      const weaponDrop = this.rng() < 0.5 ? 'HEAVY_MG' : 'PLASMA';
-      pickups.push({ id: this._nextId(), x: enemy.x, y: enemy.y, kind: weaponDrop, elementSymbol: null, ageMs: 0 });
     }
   }
 
@@ -842,6 +1073,7 @@ export class GameSimulation {
     const dtMs = clamp(rawDtMs, 1, 48);
     const dtSec = dtMs / 1000;
     const player = st.player;
+    let banner = st.bannerAnnouncement;
 
     // 1. Player Movement
     let dx = this.joystickVec.x;
@@ -875,15 +1107,27 @@ export class GameSimulation {
       player.vy = 0;
     }
 
-    // Hero passives
+    // Hero passives & Dalton 45s Shield regeneration
     player.heroAbilityTimerMs += dtMs;
-    player.heroShieldActive = player.hero === 'DALTON' && (player.heroAbilityTimerMs % 9000) < 3500;
-    if (player.hero === 'BOHR') player.heroOrbitAngle += dtSec * 4.6;
+    if (player.hero === 'DALTON') {
+      if (!player.heroShieldActive && player.heroShieldRechargeMs > 0) {
+        player.heroShieldRechargeMs = Math.max(0, player.heroShieldRechargeMs - dtMs);
+        if (player.heroShieldRechargeMs === 0) {
+          player.heroShieldActive = true;
+          player.heroShieldHp = player.heroShieldMaxHp;
+          banner = '¡TU ESCUDO ATÓMICO SE HA REGENERADO!';
+          this.bannerClearAtMs = nowMs + 2500;
+        }
+      }
+    } else {
+      player.heroShieldActive = false;
+    }
+    if (player.hero === 'BOHR') player.heroOrbitAngle += dtSec * 4.6 * player.bohrSpinBoost;
     player.heroOrbitHitCooldownMs = Math.max(0, player.heroOrbitHitCooldownMs - dtMs);
 
-    // 2. Auto-target nearest enemy within 580px
+    // 2. Aiming & Target selection
     let nearestEnemy = null;
-    let nearestDist = 580;
+    let nearestDist = 640;
     for (const enemy of st.enemies) {
       const d = hypot(enemy.x - player.x, enemy.y - player.y);
       if (d < nearestDist) {
@@ -919,46 +1163,58 @@ export class GameSimulation {
       }
     }
 
-    // 3. Player Shooting
-    const weaponDef = WEAPON_TYPES[player.weapon];
+    // 3. Player Shooting (Manual or Auto-Fire based on settings)
+    const manualFireEnabled = this.settings.controlMode === 'PC'
+      ? this.settings.pcManualFire
+      : this.settings.mobileManualFire;
+    const autoFireWanted = !manualFireEnabled && (Boolean(nearestEnemy) || useMouseAim || inputMag > 0.1);
+    const shouldFire = this.isFiringHeld || autoFireWanted;
+
+    const weaponDef = WEAPON_TYPES.PISTOL;
     const baseFireMs =
       player.hero === 'COMMANDO' ? weaponDef.fireIntervalMs :
-      player.hero === 'DALTON' ? 240 :
-      player.hero === 'SCHRODINGER' ? 290 : 210;
-    const fireInterval = Math.max(55, Math.floor(baseFireMs / player.fireRateMultiplier));
+      player.hero === 'DALTON' ? 255 :
+      player.hero === 'SCHRODINGER' ? 305 :
+      player.hero === 'BOHR' ? 225 : 265;
+    const fireInterval = Math.max(60, Math.floor(baseFireMs / player.fireRateMultiplier));
 
-    if (this.isFiringHeld && nowMs - this.lastShotTimeMs >= fireInterval) {
+    if (shouldFire && nowMs - this.lastShotTimeMs >= fireInterval) {
       this.lastShotTimeMs = nowMs;
       if (player.hero === 'COMMANDO') {
-        const spread = player.weapon === 'HEAVY_MG' ? (this.rng() - 0.5) * 0.14 : 0;
-        const shotAngle = aimAngle + spread;
-        const dmg = Math.max(1, Math.floor(weaponDef.damage * player.damageMultiplier));
-        projectiles.push({
-          id: this._nextId(),
-          x: player.x + Math.cos(shotAngle) * 28,
-          y: player.y + Math.sin(shotAngle) * 28,
-          vx: Math.cos(shotAngle) * weaponDef.bulletSpeed,
-          vy: Math.sin(shotAngle) * weaponDef.bulletSpeed,
-          fromPlayer: true,
-          damage: dmg,
-          color: weaponDef.color,
-          radius: player.weapon === 'PLASMA' ? 9 : 6,
-          lifeMs: 1400,
-          kind: 'STANDARD',
-        });
-        this.onPlaySfx(
-          player.weapon === 'PISTOL' ? 'SHOOT_PISTOL' :
-          player.weapon === 'HEAVY_MG' ? 'SHOOT_MG' : 'SHOOT_PLASMA'
-        );
-        if (player.weapon !== 'PISTOL') {
-          player.specialAmmo = Math.max(0, player.specialAmmo - 1);
-          if (player.specialAmmo === 0) player.weapon = 'PISTOL';
+        const count = clamp(player.multiShotCount, 1, 5);
+        const dmgScale = count === 1 ? 1.0 : count === 2 ? 0.88 : count === 3 ? 0.78 : count === 4 ? 0.72 : 0.68;
+        const dmg = Math.max(1, Math.floor(weaponDef.damage * player.damageMultiplier * dmgScale));
+        const bRadius = Math.round(6.5 * player.bulletSizeMultiplier);
+        const angleStep = 0.095;
+        for (let i = 0; i < count; i++) {
+          const offset = (i - (count - 1) / 2) * angleStep;
+          const shotAngle = aimAngle + offset;
+          projectiles.push({
+            id: this._nextId(),
+            x: player.x + Math.cos(shotAngle) * 28,
+            y: player.y + Math.sin(shotAngle) * 28,
+            vx: Math.cos(shotAngle) * weaponDef.bulletSpeed,
+            vy: Math.sin(shotAngle) * weaponDef.bulletSpeed,
+            fromPlayer: true,
+            damage: dmg,
+            color: player.bulletSizeMultiplier > 1.25 ? '#FF9800' : weaponDef.color,
+            radius: bRadius,
+            lifeMs: 1450,
+            kind: 'STANDARD',
+            pierceChance: player.pierceChance,
+            piercesLeft: 3,
+            hitEnemyIds: [],
+          });
         }
+        this.onPlaySfx(player.bulletSizeMultiplier > 1.25 ? 'SHOOT_PLASMA' : 'SHOOT_PISTOL');
         player.muzzleFlashMs = 75;
       } else if (player.hero === 'DALTON') {
-        const dmg = Math.max(1, Math.floor(24 * player.damageMultiplier));
-        for (const off of [-0.15, 0, 0.15]) {
-          const a = aimAngle + off;
+        const count = clamp(player.daltonShotCount, 3, 5);
+        const dmgScale = count === 3 ? 1.0 : count === 4 ? 0.86 : 0.76;
+        const dmg = Math.max(1, Math.floor(23 * player.damageMultiplier * dmgScale));
+        const stepA = 0.14;
+        for (let i = 0; i < count; i++) {
+          const a = aimAngle + (i - (count - 1) / 2) * stepA;
           projectiles.push({
             id: this._nextId(),
             x: player.x + Math.cos(a) * 28,
@@ -976,26 +1232,36 @@ export class GameSimulation {
         this.onPlaySfx('SHOOT_PLASMA');
         player.muzzleFlashMs = 75;
       } else if (player.hero === 'SCHRODINGER') {
-        const dmg = Math.max(1, Math.floor(42 * player.damageMultiplier));
-        projectiles.push({
-          id: this._nextId(),
-          x: player.x + Math.cos(aimAngle) * 28,
-          y: player.y + Math.sin(aimAngle) * 28,
-          vx: Math.cos(aimAngle) * 620,
-          vy: Math.sin(aimAngle) * 620,
-          fromPlayer: true,
-          damage: dmg,
-          color: '#FF78C4',
-          radius: 14,
-          lifeMs: 2000,
-          kind: 'QUANTUM_CAT',
-        });
+        const count = clamp(player.schroCatCount, 1, 3);
+        const dmgScale = count === 1 ? 1.0 : count === 2 ? 0.76 : 0.64;
+        const dmg = Math.max(1, Math.floor(40 * player.damageMultiplier * dmgScale));
+        const speed = 620 * player.schroTrackingBoost;
+        for (let i = 0; i < count; i++) {
+          const a = aimAngle + (i - (count - 1) / 2) * 0.22;
+          projectiles.push({
+            id: this._nextId(),
+            x: player.x + Math.cos(a) * 28,
+            y: player.y + Math.sin(a) * 28,
+            vx: Math.cos(a) * speed,
+            vy: Math.sin(a) * speed,
+            fromPlayer: true,
+            damage: dmg,
+            color: '#FF78C4',
+            radius: 14,
+            lifeMs: 2100,
+            kind: 'QUANTUM_CAT',
+            blastScale: player.schroBlastScale,
+            trackingBoost: player.schroTrackingBoost,
+          });
+        }
         this.onPlaySfx('SHOOT_PLASMA');
         player.muzzleFlashMs = 75;
       } else if (player.hero === 'BOHR') {
-        const dmg = Math.max(1, Math.floor(22 * player.damageMultiplier));
-        for (const off of [-0.10, 0.10]) {
-          const a = aimAngle + off;
+        const count = clamp(player.bohrBoltCount, 2, 4);
+        const dmgScale = count === 2 ? 1.0 : count === 3 ? 0.82 : 0.72;
+        const dmg = Math.max(1, Math.floor(21 * player.damageMultiplier * dmgScale));
+        for (let i = 0; i < count; i++) {
+          const a = aimAngle + (i - (count - 1) / 2) * 0.14;
           projectiles.push({
             id: this._nextId(),
             x: player.x + Math.cos(a) * 28,
@@ -1012,13 +1278,33 @@ export class GameSimulation {
         }
         this.onPlaySfx('SHOOT_MG');
         player.muzzleFlashMs = 75;
+      } else if (player.hero === 'PROFE_FER') {
+        const count = clamp(player.ferHeartCount, 3, 5);
+        const dmgScale = count === 3 ? 1.0 : count === 4 ? 0.84 : 0.74;
+        const dmg = Math.max(1, Math.floor(27 * player.damageMultiplier * player.ferHeartPower * dmgScale));
+        for (let i = 0; i < count; i++) {
+          const a = aimAngle + (i - (count - 1) / 2) * 0.15;
+          projectiles.push({
+            id: this._nextId(),
+            x: player.x + Math.cos(a) * 28,
+            y: player.y + Math.sin(a) * 28,
+            vx: Math.cos(a) * 860,
+            vy: Math.sin(a) * 860,
+            fromPlayer: true,
+            damage: dmg,
+            color: '#FF4F9A',
+            radius: Math.round(11 * Math.sqrt(player.ferHeartPower)),
+            lifeMs: 1450,
+            kind: 'HERO_HEART',
+          });
+        }
+        this.onPlaySfx('SHOOT_PLASMA');
+        player.muzzleFlashMs = 75;
       }
     }
 
-    // 4. Update Zombies & Bosses
+    // 4. Update Enemies & Bosses
     const updatedEnemies = [];
-    let banner = st.bannerAnnouncement;
-
     for (const enemy of st.enemies) {
       const enemyDef = ENEMY_KINDS[enemy.kind];
       const distToPlayer = hypot(player.x - enemy.x, player.y - enemy.y);
@@ -1032,6 +1318,7 @@ export class GameSimulation {
       const prevAbility = enemy.abilityTimerMs;
       const abilityTimer = prevAbility + dtMs;
       let orbitAngle = enemy.bohrOrbitAngle;
+      let kamikazeDetonatedOnPlayer = false;
 
       if (enemy.kind === 'BOSS' && enemy.bossKind) {
         const boss = BOSS_KINDS[enemy.bossKind];
@@ -1053,7 +1340,7 @@ export class GameSimulation {
               this.bannerClearAtMs = nowMs + 2800;
             }
           }
-          if (Math.floor(abilityTimer / 4800) > Math.floor(prevAbility / 4800) && st.enemies.length < 18) {
+          if (Math.floor(abilityTimer / 5200) > Math.floor(prevAbility / 5200) && st.enemies.length < 18) {
             const escortKind = this.rng() < 0.5 ? 'TOXIC_ZOMBIE' : 'HAZMAT_BOMBER';
             const escortDef = ENEMY_KINDS[escortKind];
             const [esx, esy] = this.pickDistantSpawnCoords(player.x, player.y, 720, 960);
@@ -1061,6 +1348,7 @@ export class GameSimulation {
             updatedEnemies.push({
               id: this._nextId(),
               kind: escortKind,
+              faction: factionForBossCount(st.bossesDefeatedCount),
               bossKind: null,
               x: esx,
               y: esy,
@@ -1135,7 +1423,11 @@ export class GameSimulation {
           if (player.invulnMs === 0) {
             for (const [epx, epy] of electronPositions) {
               if (hypot(epx - player.x, epy - player.y) < 34) {
-                this._applyDamageToPlayer(player, 20);
+                const res = this._applyDamageToPlayer(player, 20);
+                if (res === 'DALTON_SHIELD_BROKEN') {
+                  banner = '¡TU ESCUDO SE ROMPIÓ — 45s PARA RECARGA!';
+                  this.bannerClearAtMs = nowMs + 2800;
+                }
                 explosions.push({ id: this._nextId(), x: player.x, y: player.y, color: '#FFB300', maxRadius: 38, ageMs: 0, durationMs: 380 });
                 break;
               }
@@ -1160,6 +1452,28 @@ export class GameSimulation {
             }
             cooldown = 1150;
           }
+        } else if (enemy.bossKind === 'PROFE_FER') {
+          orbitAngle += dtSec * 2.8;
+          if (cooldown === 0) {
+            const baseAngle = Math.atan2(player.y - ey, player.x - ex);
+            for (const off of [-0.32, -0.16, 0, 0.16, 0.32]) {
+              const a = baseAngle + off;
+              projectiles.push({
+                id: this._nextId(),
+                x: ex + Math.cos(a) * 50,
+                y: ey + Math.sin(a) * 50,
+                vx: Math.cos(a) * 390,
+                vy: Math.sin(a) * 390,
+                fromPlayer: false,
+                damage: 99999,
+                color: '#FF4F9A',
+                radius: 15,
+                lifeMs: 2900,
+                kind: 'LETHAL_HEART',
+              });
+            }
+            cooldown = 1480;
+          }
         }
       } else {
         const speedBoost = 1 + (st.waveNumber - 1) * 0.032;
@@ -1167,6 +1481,7 @@ export class GameSimulation {
         const dirX = (player.x - enemy.x) / safeDist;
         const dirY = (player.y - enemy.y) / safeDist;
         const preferredDist =
+          enemy.kind === 'KAMIKAZE_ZOMBIE' ? 18 :
           enemy.kind === 'TOXIC_ZOMBIE' || enemy.kind === 'HAZMAT_BOMBER' ? 34 :
           enemy.kind === 'FROST_ZOMBIE' ? 165 :
           enemy.kind === 'SPITTER_ZOMBIE' ? 275 :
@@ -1175,10 +1490,10 @@ export class GameSimulation {
         if (distToPlayer > preferredDist) {
           ex += dirX * enemyDef.speed * speedBoost * dtSec;
           ey += dirY * enemyDef.speed * speedBoost * dtSec;
-          walkPhase += dtSec * 4;
+          walkPhase += dtSec * (enemy.kind === 'KAMIKAZE_ZOMBIE' ? 9 : 4);
         }
 
-        if (cooldown === 0 && distToPlayer < 580 && enemy.kind !== 'TOXIC_ZOMBIE') {
+        if (cooldown === 0 && distToPlayer < 580 && enemy.kind !== 'TOXIC_ZOMBIE' && enemy.kind !== 'KAMIKAZE_ZOMBIE') {
           const shotAngle = Math.atan2(player.y - enemy.y, player.x - enemy.x);
           if (enemy.kind === 'SPITTER_ZOMBIE') {
             for (const off of [-0.14, 0.14]) {
@@ -1257,28 +1572,47 @@ export class GameSimulation {
         st.obstacles
       );
 
-      if (distToPlayer < enemyDef.radius + 20 && player.invulnMs === 0) {
-        const touchDmg =
-          enemy.kind === 'BOSS' ? 22 :
-          enemy.kind === 'ZOMBIE_BRUTE' ? 14 :
-          enemy.kind === 'HAZMAT_BOMBER' ? 15 : 10;
-        this._applyDamageToPlayer(player, touchDmg);
+      if (distToPlayer < enemyDef.radius + 20) {
+        if (enemy.kind === 'KAMIKAZE_ZOMBIE') {
+          kamikazeDetonatedOnPlayer = true;
+          this.onPlaySfx('KAMIKAZE_BOOM');
+          explosions.push({ id: this._nextId(), x: rx, y: ry, color: '#FF3D57', maxRadius: 110, ageMs: 0, durationMs: 420 });
+          if (player.invulnMs === 0) {
+            const res = this._applyDamageToPlayer(player, 24);
+            if (res === 'DALTON_SHIELD_BROKEN') {
+              banner = '¡TU ESCUDO SE ROMPIÓ — 45s PARA RECARGA!';
+              this.bannerClearAtMs = nowMs + 2800;
+            }
+          }
+        } else if (player.invulnMs === 0) {
+          const touchDmg =
+            enemy.kind === 'BOSS' ? 22 :
+            enemy.kind === 'ZOMBIE_BRUTE' ? 14 :
+            enemy.kind === 'HAZMAT_BOMBER' ? 15 : 10;
+          const res = this._applyDamageToPlayer(player, touchDmg);
+          if (res === 'DALTON_SHIELD_BROKEN') {
+            banner = '¡TU ESCUDO SE ROMPIÓ — 45s PARA RECARGA!';
+            this.bannerClearAtMs = nowMs + 2800;
+          }
+        }
       }
 
-      updatedEnemies.push({
-        ...enemy,
-        x: rx,
-        y: ry,
-        facingRight: player.x >= rx,
-        shootCooldownMs: cooldown,
-        walkPhase,
-        hitFlashMs: Math.max(0, enemy.hitFlashMs - dtMs),
-        forceFieldActive: forceField,
-        forceFieldHp,
-        shieldRechargeMs,
-        abilityTimerMs: abilityTimer,
-        bohrOrbitAngle: orbitAngle,
-      });
+      if (!kamikazeDetonatedOnPlayer) {
+        updatedEnemies.push({
+          ...enemy,
+          x: rx,
+          y: ry,
+          facingRight: player.x >= rx,
+          shootCooldownMs: cooldown,
+          walkPhase,
+          hitFlashMs: Math.max(0, enemy.hitFlashMs - dtMs),
+          forceFieldActive: forceField,
+          forceFieldHp,
+          shieldRechargeMs,
+          abilityTimerMs: abilityTimer,
+          bohrOrbitAngle: orbitAngle,
+        });
+      }
     }
 
     // 5. Projectiles, Bohr Electrons & Hit Resolution
@@ -1291,19 +1625,21 @@ export class GameSimulation {
     const nextUnlockedHeroes = new Set(st.unlockedBossHeroes);
     let newlyUnlockedBossThisTick = null;
 
-    const handleEnemyHit = (enemyIdx, hitX, hitY, hitDmg, hitColor) => {
+    const handleEnemyHit = (enemyId, hitX, hitY, hitDmg, hitColor) => {
+      const enemyIdx = updatedEnemies.findIndex((item) => item.id === enemyId);
+      if (enemyIdx === -1) return;
       const e = updatedEnemies[enemyIdx];
-      if (!e) return;
+
       if (e.bossKind === 'DALTON' && e.forceFieldActive) {
         const remainingShield = Math.max(0, e.forceFieldHp - hitDmg);
         if (remainingShield === 0) {
           e.forceFieldActive = false;
           e.forceFieldHp = 0;
-          e.shieldRechargeMs = 8500;
+          e.shieldRechargeMs = DALTON_SHIELD_COOLDOWN_MS;
           e.hitFlashMs = 130;
           explosions.push({ id: this._nextId(), x: e.x, y: e.y, color: '#00E5FF', maxRadius: 88, ageMs: 0, durationMs: 360 });
           this.onPlaySfx('ENEMY_HIT');
-          banner = '¡ESCUDO DE DALTON ROTO — ATACA AHORA!';
+          banner = '¡ESCUDO DE DALTON ROTO — TIENES 45s ANTES DE QUE RECARGUE!';
           this.bannerClearAtMs = nowMs + 3200;
         } else {
           e.forceFieldHp = remainingShield;
@@ -1318,11 +1654,12 @@ export class GameSimulation {
         const def = ENEMY_KINDS[e.kind];
         scoreDelta += def.scoreValue;
         killsDelta += 1;
-        this.onPlaySfx('ENEMY_HIT');
+        this.onPlaySfx(e.kind === 'KAMIKAZE_ZOMBIE' ? 'KAMIKAZE_BOOM' : 'ENEMY_HIT');
         const expColor = e.bossKind
           ? BOSS_KINDS[e.bossKind].accentColor
+          : e.kind === 'KAMIKAZE_ZOMBIE' ? '#FF3D57'
           : e.kind === 'HAZMAT_BOMBER' ? '#FF6D00' : '#76FF03';
-        const expRadius = e.kind === 'BOSS' ? 96 : (e.kind === 'ZOMBIE_BRUTE' || e.kind === 'HAZMAT_BOMBER') ? 64 : 42;
+        const expRadius = e.kind === 'BOSS' ? 96 : e.kind === 'KAMIKAZE_ZOMBIE' ? 135 : (e.kind === 'ZOMBIE_BRUTE' || e.kind === 'HAZMAT_BOMBER') ? 64 : 42;
         explosions.push({ id: this._nextId(), x: e.x, y: e.y, color: expColor, maxRadius: expRadius, ageMs: 0, durationMs: 380 });
 
         if (e.kind === 'HAZMAT_BOMBER' && hypot(player.x - e.x, player.y - e.y) < 95 && player.invulnMs === 0) {
@@ -1337,12 +1674,29 @@ export class GameSimulation {
           }
           const newCap = maxAtomicNumberForBossTier(nextBossesDefeated);
           const bossTitle = e.bossKind ? BOSS_KINDS[e.bossKind].displayName : 'JEFE';
-          banner = `¡${bossTitle} DERROTADO! Personaje desbloqueado • Z=${newCap}`;
-          this.bannerClearAtMs = nowMs + 3800;
+          banner = e.bossKind === 'PROFE_FER'
+            ? `¡VICTORIA TOTAL! DERROTASTE A ${bossTitle} (JEFE FINAL)`
+            : `¡${bossTitle} DERROTADO! Personaje desbloqueado • Z=${newCap}`;
+          this.bannerClearAtMs = nowMs + 4200;
         }
         const currentCap = maxAtomicNumberForBossTier(nextBossesDefeated);
         this._maybeSpawnDrop(e, st.collectedElements, player.luckBonus, currentCap, pickups);
+
+        const deadX = e.x;
+        const deadY = e.y;
+        const wasKamikaze = e.kind === 'KAMIKAZE_ZOMBIE';
         updatedEnemies.splice(enemyIdx, 1);
+
+        // Kamikaze chain-reaction damages nearby enemies when defeated before touching player
+        if (wasKamikaze) {
+          const splashDmg = Math.floor(78 + st.waveNumber * 8);
+          const neighborIds = updatedEnemies
+            .filter((other) => hypot(other.x - deadX, other.y - deadY) <= 165)
+            .map((other) => other.id);
+          for (const nId of neighborIds) {
+            handleEnemyHit(nId, deadX, deadY, splashDmg, '#FF5722');
+          }
+        }
       } else {
         e.hp = newHp;
         e.hitFlashMs = 90;
@@ -1350,25 +1704,32 @@ export class GameSimulation {
       }
     };
 
-    // Playable Bohr Hero orbital melee electrons
+    // Playable Bohr Hero orbital melee electrons (supports 4..7 electrons)
     if (player.hero === 'BOHR' && player.heroOrbitHitCooldownMs === 0 && updatedEnemies.length > 0) {
-      const orbitR = 78;
-      const ePositions = [0, 1, 2, 3].map((i) => {
-        const a = player.heroOrbitAngle + i * (Math.PI / 2);
-        return [player.x + Math.cos(a) * orbitR, player.y + Math.sin(a) * orbitR];
-      });
-      const orbitDmg = Math.max(1, Math.floor(20 * player.damageMultiplier));
+      const eCount = clamp(player.bohrElectronCount, 4, 7);
+      const ePositions = [];
+      for (let i = 0; i < eCount; i++) {
+        const inner = i < 3;
+        const orbitR = inner ? 74 : 108;
+        const phase = inner
+          ? player.heroOrbitAngle + (i * Math.PI * 2) / Math.min(3, eCount)
+          : player.heroOrbitAngle * 1.4 + ((i - 3) * Math.PI * 2) / Math.max(1, eCount - 3);
+        ePositions.push([player.x + Math.cos(phase) * orbitR, player.y + Math.sin(phase) * orbitR]);
+      }
+      const orbitDmg = Math.max(1, Math.floor(20 * player.damageMultiplier * player.bohrSpinBoost));
       let didZap = false;
-      for (let idx = updatedEnemies.length - 1; idx >= 0; idx--) {
-        const e = updatedEnemies[idx];
+      const snapshotIds = updatedEnemies.map((item) => item.id);
+      for (const eId of snapshotIds) {
+        const e = updatedEnemies.find((item) => item.id === eId);
+        if (!e) continue;
         const eRad = ENEMY_KINDS[e.kind].radius;
         const hitPos = ePositions.find(([epx, epy]) => hypot(epx - e.x, epy - e.y) <= eRad + 20);
         if (hitPos) {
-          handleEnemyHit(idx, hitPos[0], hitPos[1], orbitDmg, '#FFB300');
+          handleEnemyHit(e.id, hitPos[0], hitPos[1], orbitDmg, '#FFB300');
           didZap = true;
         }
       }
-      if (didZap) player.heroOrbitHitCooldownMs = 300;
+      if (didZap) player.heroOrbitHitCooldownMs = Math.max(160, Math.round(300 / player.bohrSpinBoost));
     }
 
     for (const proj of projectiles) {
@@ -1377,7 +1738,7 @@ export class GameSimulation {
       if (proj.kind === 'QUANTUM_CAT') {
         if (proj.fromPlayer) {
           let target = null;
-          let minD = 560;
+          let minD = 580;
           for (const e of updatedEnemies) {
             const d = hypot(e.x - proj.x, e.y - proj.y);
             if (d < minD) {
@@ -1388,8 +1749,9 @@ export class GameSimulation {
           if (target) {
             const desiredAngle = Math.atan2(target.y - proj.y, target.x - proj.x);
             const curSpeed = Math.max(1, hypot(vx, vy));
-            vx = vx * 0.88 + Math.cos(desiredAngle) * curSpeed * 0.12;
-            vy = vy * 0.88 + Math.sin(desiredAngle) * curSpeed * 0.12;
+            const turnWeight = Math.min(0.24, 0.12 * (proj.trackingBoost || 1));
+            vx = vx * (1 - turnWeight) + Math.cos(desiredAngle) * curSpeed * turnWeight;
+            vy = vy * (1 - turnWeight) + Math.sin(desiredAngle) * curSpeed * turnWeight;
           }
         } else {
           const desiredAngle = Math.atan2(player.y - proj.y, player.x - proj.x);
@@ -1410,29 +1772,78 @@ export class GameSimulation {
       }
 
       let consumed = false;
+      const hitEnemyIds = proj.hitEnemyIds ? [...proj.hitEnemyIds] : [];
+      let piercesLeft = proj.piercesLeft ?? 0;
+
       if (proj.fromPlayer) {
         for (let idx = 0; idx < updatedEnemies.length; idx++) {
           const e = updatedEnemies[idx];
+          if (hitEnemyIds.includes(e.id)) continue;
           const eRad = ENEMY_KINDS[e.kind].radius;
           if (hypot(nx - e.x, ny - e.y) <= eRad + proj.radius) {
-            handleEnemyHit(idx, nx, ny, proj.damage, proj.color);
+            const hitTargetId = e.id;
+            const targetX = e.x;
+            const targetY = e.y;
+            handleEnemyHit(hitTargetId, nx, ny, proj.damage, proj.color);
+            hitEnemyIds.push(hitTargetId);
+
             if (proj.kind === 'QUANTUM_CAT') {
-              explosions.push({ id: this._nextId(), x: nx, y: ny, color: '#FF78C4', maxRadius: 56, ageMs: 0, durationMs: 280 });
+              const bScale = proj.blastScale || 1.0;
+              const blastRadius = 56 * bScale;
+              explosions.push({ id: this._nextId(), x: nx, y: ny, color: '#FF78C4', maxRadius: blastRadius, ageMs: 0, durationMs: 280 });
+              if (bScale > 1.01) {
+                const splashDmg = Math.max(4, Math.floor(proj.damage * 0.42 * bScale));
+                const splashIds = updatedEnemies
+                  .filter((other) => other.id !== hitTargetId && hypot(other.x - targetX, other.y - targetY) <= blastRadius + 16)
+                  .map((other) => other.id);
+                for (const sId of splashIds) {
+                  handleEnemyHit(sId, nx, ny, splashDmg, '#FF78C4');
+                }
+              }
             }
-            consumed = true;
+
+            if ((proj.pierceChance || 0) > 0 && piercesLeft > 0 && this.rng() < proj.pierceChance) {
+              piercesLeft -= 1;
+              consumed = false;
+            } else {
+              consumed = true;
+            }
             break;
           }
         }
       } else {
         if (hypot(nx - player.x, ny - player.y) <= 22 + proj.radius && player.invulnMs === 0) {
-          this._applyDamageToPlayer(player, proj.damage);
-          if (proj.kind === 'FROST_BOLT') player.slowMs = 1600;
+          if (proj.kind === 'LETHAL_HEART') {
+            const hasShield =
+              player.shield > 0 ||
+              (player.hero === 'DALTON' && player.heroShieldActive && player.heroShieldHp > 0);
+            if (hasShield) {
+              player.shield = 0;
+              if (player.hero === 'DALTON' && player.heroShieldActive) {
+                player.heroShieldActive = false;
+                player.heroShieldHp = 0;
+                player.heroShieldRechargeMs = Math.max(15000, DALTON_SHIELD_COOLDOWN_MS - player.daltonShieldCooldownReductionMs);
+              }
+              player.invulnMs = 1100;
+              banner = '¡TU ESCUDO TE SALVÓ DEL CORAZÓN DE Profe Fer!';
+              this.bannerClearAtMs = nowMs + 3200;
+            } else {
+              player.hp = 0;
+            }
+          } else {
+            const res = this._applyDamageToPlayer(player, proj.damage);
+            if (res === 'DALTON_SHIELD_BROKEN') {
+              banner = '¡TU ESCUDO SE ROMPIÓ — 45s PARA RECARGA!';
+              this.bannerClearAtMs = nowMs + 2800;
+            }
+            if (proj.kind === 'FROST_BOLT') player.slowMs = 1600;
+          }
           explosions.push({
             id: this._nextId(),
             x: nx,
             y: ny,
             color: proj.color,
-            maxRadius: proj.kind === 'QUANTUM_CAT' ? 44 : 24,
+            maxRadius: proj.kind === 'LETHAL_HEART' || proj.kind === 'QUANTUM_CAT' ? 48 : 24,
             ageMs: 0,
             durationMs: 240,
           });
@@ -1441,7 +1852,16 @@ export class GameSimulation {
       }
 
       if (!consumed) {
-        survivingProjectiles.push({ ...proj, x: nx, y: ny, vx, vy, lifeMs: nextLife });
+        survivingProjectiles.push({
+          ...proj,
+          x: nx,
+          y: ny,
+          vx,
+          vy,
+          lifeMs: nextLife,
+          hitEnemyIds,
+          piercesLeft,
+        });
       }
     }
 
@@ -1455,16 +1875,6 @@ export class GameSimulation {
           player.hp = Math.min(player.maxHp, player.hp + 24);
           banner = '+24 SALUD (VENDAJE)';
           this.bannerClearAtMs = nowMs + 2000;
-        } else if (p.kind === 'HEAVY_MG') {
-          player.weapon = 'HEAVY_MG';
-          player.specialAmmo += 80;
-          banner = '¡HEAVY MACHINE GUN EQUIPADA!';
-          this.bannerClearAtMs = nowMs + 2400;
-        } else if (p.kind === 'PLASMA') {
-          player.weapon = 'PLASMA';
-          player.specialAmmo += 50;
-          banner = '¡CAÑÓN DE PLASMA EQUIPADO!';
-          this.bannerClearAtMs = nowMs + 2400;
         } else if (p.kind === 'ELEMENT_CAPSULE') {
           const sym = p.elementSymbol;
           if (sym && !newElements.has(sym)) {
@@ -1490,7 +1900,7 @@ export class GameSimulation {
         this.streamSpawnTimerMs = 0;
         const batch = Math.min(remainingToSpawn, 22 - updatedEnemies.length, 3);
         for (let i = 0; i < batch; i++) {
-          updatedEnemies.push(this.spawnSingleZombieForWave(wave, player.x, player.y));
+          updatedEnemies.push(this.spawnSingleZombieForWave(wave, player.x, player.y, nextBossesDefeated));
         }
         remainingToSpawn -= batch;
       }
@@ -1503,7 +1913,7 @@ export class GameSimulation {
         waveCooldown = Math.max(0, waveCooldown - dtMs);
         if (waveCooldown === 0) {
           wave += 1;
-          const batch = this.buildWaveInitialBatch(wave, player.x, player.y);
+          const batch = this.buildWaveInitialBatch(wave, player.x, player.y, nextBossesDefeated);
           const totalForWave = waveZombieTarget(wave);
           updatedEnemies.push(...batch);
           const normalSpawned = batch.filter((e) => e.kind !== 'BOSS').length;
@@ -1511,18 +1921,30 @@ export class GameSimulation {
           const boss = batch.find((e) => e.kind === 'BOSS')?.bossKind;
           if (boss) this.onPlaySfx('BOSS_ALERT');
           banner = boss
-            ? `¡OLEADA ${wave} — JEFE ${BOSS_KINDS[boss].displayName} HA APARECIDO!`
-            : `¡OLEADA ${wave} INICIADA (${totalForWave} ZOMBIES)!`;
+            ? `¡OLEADA ${wave} — ${BOSS_KINDS[boss].displayName} HA APARECIDO!`
+            : `¡OLEADA ${wave} INICIADA (${totalForWave} ENEMIGOS)!`;
           this.bannerClearAtMs = nowMs + 3400;
         }
       }
     }
 
+    // 8. Accumulate Queued Upgrades (non-blocking — no popup in face!)
     const totalDefeated = st.enemiesDefeated + killsDelta;
-    let upgradeCards = st.pendingUpgradeChoices;
-    if (player.hp > 0 && totalDefeated >= st.nextUpgradeKillsTarget && st.pendingUpgradeChoices.length === 0) {
-      this.clearMovementAndFire();
-      upgradeCards = this.generateThreeUpgradeCards(player.luckBonus);
+    let queuedUpgrades = st.pendingUpgradeCount;
+    let nextKillTarget = st.nextUpgradeKillsTarget;
+    let newlyEarnedUpgrade = false;
+    while (player.hp > 0 && totalDefeated >= nextKillTarget) {
+      queuedUpgrades += 1;
+      newlyEarnedUpgrade = true;
+      const projectedTier = st.upgradeTier + queuedUpgrades;
+      nextKillTarget += 14 + projectedTier * 10;
+    }
+    if (newlyEarnedUpgrade) {
+      this.onPlaySfx('UPGRADE_READY');
+      if (!banner) {
+        banner = `✨ ¡MEJORA DISPONIBLE (x${queuedUpgrades})! Toca el botón bajo el mapa`;
+        this.bannerClearAtMs = nowMs + 3200;
+      }
     }
 
     let nearbyLab = null;
@@ -1562,12 +1984,13 @@ export class GameSimulation {
     st.unlockedBossHeroes = nextUnlockedHeroes;
     if (openHeroModalNow) st.showHeroSelect = true;
     if (newlyUnlockedBossThisTick) st.newlyUnlockedBoss = newlyUnlockedBossThisTick;
-    if (died || openHeroModalNow || upgradeCards.length > 0) st.showFullMap = false;
+    if (died || openHeroModalNow) st.showFullMap = false;
     st.diedAgainstBoss = died ? bossWasAliveOnDeath : false;
     st.score += scoreDelta;
     st.enemiesDefeated = totalDefeated;
     st.collectedElements = newElements;
-    st.pendingUpgradeChoices = upgradeCards;
+    st.pendingUpgradeCount = queuedUpgrades;
+    st.nextUpgradeKillsTarget = nextKillTarget;
     st.hasSavedProgress = st.hasSavedProgress || unlockedNewElement || advancedWave || beatBoss || totalDefeated > 0;
     st.bannerAnnouncement = banner;
 
@@ -1578,7 +2001,7 @@ export class GameSimulation {
       this.onSaveProgress(st, true);
       this.onSyncRanking(st, true);
     } else {
-      if (unlockedNewElement || advancedWave || beatBoss) {
+      if (unlockedNewElement || advancedWave || beatBoss || newlyEarnedUpgrade) {
         this.onSaveProgress(st, beatBoss);
       }
       if (killsDelta > 0 || beatBoss || advancedWave) {

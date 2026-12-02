@@ -50,7 +50,7 @@
             <div class="hud-quick-buttons">
               <button type="button" id="btn-hud-settings" class="hud-pill-btn">⚙ AJUSTES</button>
               <button type="button" id="btn-hud-ranking" class="hud-pill-btn emerald">🏆 RANKING (<span id="hud-rank-count">0</span>)</button>
-              <button type="button" id="btn-hud-hero" class="hud-pill-btn cyan" id-hero>🧬 <span id="hud-hero-label">COMANDO (1/4)</span></button>
+              <button type="button" id="btn-hud-hero" class="hud-pill-btn cyan">🧬 <span id="hud-hero-label">COMANDO (1/5)</span></button>
             </div>
           </div>
 
@@ -69,10 +69,16 @@
             <div id="toast-banner" class="toast-banner hidden"></div>
           </div>
 
-          <button type="button" id="btn-minimap" class="minimap-card" aria-label="Abrir mapa completo">
-            <canvas id="minimap-canvas" width="228" height="148"></canvas>
-            <span class="minimap-caption">🗺 MAPA [M]</span>
-          </button>
+          <div class="hud-right-cluster">
+            <button type="button" id="btn-minimap" class="minimap-card" aria-label="Abrir mapa completo">
+              <canvas id="minimap-canvas" width="228" height="148"></canvas>
+              <span class="minimap-caption">🗺 MAPA [M]</span>
+            </button>
+            <button type="button" id="btn-hud-upgrade" class="hud-upgrade-btn hidden" aria-label="Elegir mejora acumulada">
+              <span>✨ ELEGIR MEJORA</span>
+              <span id="hud-upgrade-badge" class="upgrade-count-pill">x1</span>
+            </button>
+          </div>
         </div>
 
         <div class="hud-bottom-row">
@@ -128,7 +134,7 @@
           <div class="briefing-right">
             <div id="briefing-saved-box" class="saved-box hidden"></div>
             <p id="briefing-desc" class="muted-copy">
-              Resiste hordas en la selva, recolecta elementos según tu nivel y derrota a Dalton (Ol. 10), Schrödinger (Ol. 20) y Bohr (Ol. 30).
+              Resiste hordas (Zombies → Aliens → Vampiros), recoge elementos químicos y derrota a Dalton (Ol. 10), Schrödinger (Ol. 20), Bohr (Ol. 30) y Profe Fer (Ol. 40).
             </p>
             <div class="amber-text small-label">MODO DE DISPOSITIVO / CONTROLES</div>
             <div class="mode-toggle-row">
@@ -170,7 +176,10 @@
       <!-- Upgrade 3-Card Draft -->
       <div id="upgrade-modal" class="modal-backdrop hidden">
         <div class="modal-panel upgrade-panel">
-          <h2 id="upgrade-modal-title" class="amber-text">✨ MEJORA DE SOLDADO — NIVEL 1</h2>
+          <div class="row-between">
+            <h2 id="upgrade-modal-title" class="amber-text">✨ MEJORA DE PERSONAJE — NIVEL 1</h2>
+            <button type="button" id="btn-close-upgrade" class="btn-outline small">Después</button>
+          </div>
           <p id="upgrade-modal-sub" class="muted-copy center-text"></p>
           <div id="upgrade-cards-grid" class="upgrade-cards-grid"></div>
         </div>
@@ -241,6 +250,10 @@
                 <input id="rng-mobile-hud-scale" type="range" min="0.75" max="1.15" step="0.05" value="0.90" />
               </label>
               <label class="switch-row">
+                <span>Disparo manual táctil (desactivar para auto-disparo)</span>
+                <input id="chk-mobile-manual-fire" type="checkbox" checked />
+              </label>
+              <label class="switch-row">
                 <span>Aviso para girar a horizontal</span>
                 <input id="chk-mobile-orientation-tip" type="checkbox" checked />
               </label>
@@ -266,13 +279,26 @@
               </label>
               <div class="small-label muted-label">APUNTADO EN PC</div>
               <div class="mode-toggle-row">
+                <button type="button" id="btn-pc-aim-mouse" class="mode-btn">🖱 Ratón</button>
                 <button type="button" id="btn-pc-aim-auto" class="mode-btn">🎯 Auto-apuntado</button>
-                <button type="button" id="btn-pc-aim-mouse" class="mode-btn">🖱 Ratón + Clic</button>
               </div>
+              <label class="switch-row">
+                <span>Disparo manual con clic / Espacio (desactivar para auto-disparo)</span>
+                <input id="chk-pc-manual-fire" type="checkbox" checked />
+              </label>
               <label class="switch-row">
                 <span>Mostrar guía de teclas en pantalla</span>
                 <input id="chk-pc-hints" type="checkbox" checked />
               </label>
+            </div>
+            <div class="lab-card">
+              <div class="amber-text small-label">🎨 ESTILO Y PERSONALIZACIÓN VISUAL</div>
+              <div id="hero-style-row" class="preset-row">
+                <button type="button" class="preset-btn style-btn" data-hero-style="CLASSIC">🟢 Clásico</button>
+                <button type="button" class="preset-btn style-btn" data-hero-style="NEON_CYBER">🔵 Neón</button>
+                <button type="button" class="preset-btn style-btn" data-hero-style="CRIMSON_VANGUARD">🔴 Carmesí</button>
+                <button type="button" class="preset-btn style-btn" data-hero-style="SOLAR_GOLD">🟡 Oro</button>
+              </div>
             </div>
             <div class="lab-card">
               <div class="cyan-text small-label">AUDIO Y BANDA SONORA</div>

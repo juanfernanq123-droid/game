@@ -10,6 +10,8 @@ export const COLORS = {
   blasterOrange: '#FF5722',
   plasmaCyan: '#00E5FF',
   dangerCrimson: '#FF3D57',
+  royalViolet: '#D580FF',
+  lovePink: '#FF4F9A',
   textPrimary: '#F0F6F2',
   textSecondary: '#A7BDB0',
   textMuted: '#72897B',
@@ -20,66 +22,93 @@ export const WORLD_HEIGHT = 2400;
 export const PLAYER_SPAWN_X = 1800;
 export const PLAYER_SPAWN_Y = 1200;
 
+export const DALTON_SHIELD_COOLDOWN_MS = 45000;
+
+export const HERO_STYLE_THEMES = {
+  CLASSIC: { id: 'CLASSIC', label: 'Táctico Clásico', visor: '#80DEEA', trim: '#00E676' },
+  NEON_CYBER: { id: 'NEON_CYBER', label: 'Neón Cian', visor: '#00E5FF', trim: '#18FFFF' },
+  CRIMSON_VANGUARD: { id: 'CRIMSON_VANGUARD', label: 'Carmesí Élite', visor: '#FF8A80', trim: '#FF3D57' },
+  SOLAR_GOLD: { id: 'SOLAR_GOLD', label: 'Oro Alquímico', visor: '#FFF59D', trim: '#FFB300' },
+};
+
 export const LAB_DEFINITIONS = [
   {
     type: 'PERIODIC_TABLE',
     id: 'lab_alfa',
     code: 'LAB ALFA',
+    icon: '⚛',
     title: 'Tabla Periódica Interactiva',
     subtitle: '118 elementos • Valencias, oxidación y partículas',
     accentColor: '#00E5FF',
     x: 700,
     y: 1220,
-    width: 172,
-    height: 128,
+    width: 176,
+    height: 130,
   },
   {
     type: 'BALANCER',
     id: 'lab_beta',
     code: 'LAB BETA',
+    icon: '⚖',
     title: 'Balanceador de Ecuaciones',
     subtitle: 'Balanceo automático con tus elementos',
     accentColor: '#FFB300',
     x: 2860,
     y: 660,
-    width: 172,
-    height: 128,
+    width: 176,
+    height: 130,
   },
   {
     type: 'REACTIONS_MOLAR',
     id: 'lab_gamma',
     code: 'LAB GAMMA',
+    icon: '⚗',
     title: 'Mezclas y Masa Molar',
     subtitle: 'Realiza mezclas con elementos conseguidos',
     accentColor: '#00E676',
     x: 2900,
     y: 1780,
-    width: 172,
-    height: 128,
+    width: 176,
+    height: 130,
   },
   {
     type: 'CHEM_CHALLENGE',
     id: 'lab_delta',
     code: 'LAB DELTA',
+    icon: '⚡',
     title: 'Misión: Desafío Químico',
-    subtitle: 'Resuelve retos para mejorar tu arma',
+    subtitle: 'Resuelve retos para ganar cargas de mejora y escudo',
     accentColor: '#FF5722',
     x: 820,
     y: 500,
-    width: 172,
-    height: 128,
+    width: 176,
+    height: 130,
   },
   {
     type: 'ELEMENT_VAULT',
     id: 'lab_epsilon',
     code: 'LAB ÉPSILON',
+    icon: '🧬',
     title: 'Bóveda de Colección',
     subtitle: 'Clasificación fija y fichas atómicas completas',
     accentColor: '#D580FF',
     x: 1800,
     y: 2020,
-    width: 172,
-    height: 128,
+    width: 176,
+    height: 130,
+  },
+  {
+    type: 'NOMENCLATURE',
+    id: 'lab_zeta',
+    code: 'LAB ZETA',
+    icon: '📘',
+    title: 'Nomenclatura Química',
+    subtitle: 'Sistemática, Stock y Tradicional de compuestos y mezclas',
+    accentColor: '#FF4F9A',
+    x: 1800,
+    y: 380,
+    width: 176,
+    height: 130,
   },
 ];
 
@@ -124,9 +153,7 @@ export const JUNGLE_DECOR = [
 ];
 
 export const WEAPON_TYPES = {
-  PISTOL: { id: 'PISTOL', label: 'PISTOLA', fireIntervalMs: 200, damage: 28, bulletSpeed: 940, color: '#FFD54F' },
-  HEAVY_MG: { id: 'HEAVY_MG', label: 'HEAVY MG [H]', fireIntervalMs: 100, damage: 26, bulletSpeed: 1100, color: '#FF7043' },
-  PLASMA: { id: 'PLASMA', label: 'PLASMA [P]', fireIntervalMs: 240, damage: 62, bulletSpeed: 880, color: '#00E676' },
+  PISTOL: { id: 'PISTOL', label: 'CARABINA QUÍMICA', fireIntervalMs: 210, damage: 28, bulletSpeed: 960, color: '#FFD54F' },
 };
 
 export const ENEMY_KINDS = {
@@ -135,38 +162,72 @@ export const ENEMY_KINDS = {
   SPITTER_ZOMBIE: { id: 'SPITTER_ZOMBIE', maxHp: 58, speed: 102, radius: 21, scoreValue: 150 },
   FROST_ZOMBIE: { id: 'FROST_ZOMBIE', maxHp: 64, speed: 146, radius: 21, scoreValue: 165 },
   HAZMAT_BOMBER: { id: 'HAZMAT_BOMBER', maxHp: 76, speed: 158, radius: 24, scoreValue: 195 },
+  KAMIKAZE_ZOMBIE: { id: 'KAMIKAZE_ZOMBIE', maxHp: 44, speed: 226, radius: 21, scoreValue: 210 },
   ZOMBIE_BRUTE: { id: 'ZOMBIE_BRUTE', maxHp: 170, speed: 82, radius: 32, scoreValue: 360 },
   BOSS: { id: 'BOSS', maxHp: 1150, speed: 92, radius: 44, scoreValue: 2000 },
 };
+
+export const ENEMY_FACTIONS = {
+  ZOMBIE: { id: 'ZOMBIE', label: 'Horda Zombie' },
+  ALIEN: { id: 'ALIEN', label: 'Invasión Alienígena' },
+  VAMPIRE: { id: 'VAMPIRE', label: 'Legión Vampírica' },
+};
+
+export function factionForBossCount(bossesDefeatedCount) {
+  if (bossesDefeatedCount <= 0) return 'ZOMBIE';
+  if (bossesDefeatedCount < 3) return 'ALIEN';
+  return 'VAMPIRE';
+}
 
 export const BOSS_KINDS = {
   DALTON: {
     id: 'DALTON',
     displayName: 'JEFE DALTON',
-    abilityLabel: 'Campo de Fuerza Atómico + Escolta',
+    abilityLabel: 'Escudo Atómico (45s al romperse) + Escolta',
     maxHp: 2400,
     speed: 104,
     accentColor: '#00E5FF',
+    isFinal: false,
   },
   SCHRODINGER: {
     id: 'SCHRODINGER',
     displayName: 'JEFE SCHRÖDINGER',
     abilityLabel: 'Ráfaga de Gatos Cuánticos',
-    maxHp: 3000,
+    maxHp: 3100,
     speed: 122,
     accentColor: '#FF78C4',
+    isFinal: false,
   },
   BOHR: {
     id: 'BOHR',
     displayName: 'JEFE BOHR',
     abilityLabel: 'Órbitas Planetarias Aceleradas',
-    maxHp: 3600,
+    maxHp: 3800,
     speed: 115,
     accentColor: '#FFB300',
+    isFinal: false,
+  },
+  PROFE_FER: {
+    id: 'PROFE_FER',
+    displayName: 'Profe Fer',
+    abilityLabel: 'Corazones Letales (1 toque mortal sin escudo)',
+    maxHp: 5400,
+    speed: 124,
+    accentColor: '#FF4F9A',
+    isFinal: true,
   },
 };
 
-export const BOSS_ORDER = ['DALTON', 'SCHRODINGER', 'BOHR'];
+export const MID_BOSS_ORDER = ['DALTON', 'SCHRODINGER', 'BOHR'];
+export const FINAL_BOSS_ID = 'PROFE_FER';
+export const BOSS_ORDER = [...MID_BOSS_ORDER, FINAL_BOSS_ID];
+
+export function bossForWave(wave) {
+  if (wave <= 0 || wave % 10 !== 0) return null;
+  const idx = Math.floor(wave / 10) - 1;
+  if (idx < MID_BOSS_ORDER.length) return MID_BOSS_ORDER[idx];
+  return FINAL_BOSS_ID;
+}
 
 export function maxAtomicNumberForBossTier(bossesDefeatedCount) {
   if (bossesDefeatedCount <= 0) return 20;
@@ -176,10 +237,11 @@ export function maxAtomicNumberForBossTier(bossesDefeatedCount) {
 }
 
 export function bossTierDescription(bossesDefeatedCount) {
-  if (bossesDefeatedCount <= 0) return 'Nivel 1 (Z 1–20) • Vence a Dalton para ampliar';
-  if (bossesDefeatedCount === 1) return 'Nivel 2 (Z 1–54) • Vence a Schrödinger para ampliar';
-  if (bossesDefeatedCount === 2) return 'Nivel 3 (Z 1–86) • Vence a Bohr para habilitar todos';
-  return 'Nivel Máximo (Z 1–118 habilitados)';
+  if (bossesDefeatedCount <= 0) return 'Fase Zombie • Nivel 1 (Z 1–20) • Jefe: Dalton';
+  if (bossesDefeatedCount === 1) return 'Fase Alien • Nivel 2 (Z 1–54) • Jefe: Schrödinger';
+  if (bossesDefeatedCount === 2) return 'Fase Alien • Nivel 3 (Z 1–86) • Jefe: Bohr';
+  if (bossesDefeatedCount === 3) return 'Fase Vampiro • Z 1–118 • Jefe Final: Profe Fer';
+  return 'Fase Vampiro • Z 1–118 • ¡Profe Fer derrotado!';
 }
 
 export const PLAYABLE_HEROES = {
@@ -187,7 +249,7 @@ export const PLAYABLE_HEROES = {
     id: 'COMMANDO',
     displayName: 'COMANDO',
     subtitle: 'Soldado Químico',
-    abilityDescription: 'Armamento clásico (Pistola, Heavy MG y Cañón de Plasma).',
+    abilityDescription: 'Disparo personalizable: balas grandes, disparo múltiple (hasta 5) y perforación progresiva.',
     accentColor: '#00E676',
     unlockBoss: null,
   },
@@ -195,7 +257,7 @@ export const PLAYABLE_HEROES = {
     id: 'DALTON',
     displayName: 'DALTON',
     subtitle: 'Maestro Atómico',
-    abilityDescription: 'Disparo triple de esferas atómicas + Campo de Fuerza cíclico protector.',
+    abilityDescription: 'Esferas atómicas en abanico + Escudo Atómico absorbente (45s de recarga al romperse).',
     accentColor: '#00E5FF',
     unlockBoss: 'DALTON',
   },
@@ -203,7 +265,7 @@ export const PLAYABLE_HEROES = {
     id: 'SCHRODINGER',
     displayName: 'SCHRÖDINGER',
     subtitle: 'Señor Cuántico',
-    abilityDescription: 'Lanza Gatos Cuánticos teledirigidos que persiguen enemigos y explotan en área.',
+    abilityDescription: 'Gatos Cuánticos teledirigidos con explosión en área y mejoras exclusivas de enjambre.',
     accentColor: '#FF78C4',
     unlockBoss: 'SCHRODINGER',
   },
@@ -211,9 +273,17 @@ export const PLAYABLE_HEROES = {
     id: 'BOHR',
     displayName: 'BOHR',
     subtitle: 'Núcleo Planetario',
-    abilityDescription: '4 electrones giran dañando zombies cercanos + ráfaga doble orbital.',
+    abilityDescription: 'Electrones orbitales giratorios + ráfaga orbital con mejoras exclusivas de órbita.',
     accentColor: '#FFB300',
     unlockBoss: 'BOHR',
+  },
+  PROFE_FER: {
+    id: 'PROFE_FER',
+    displayName: 'Profe Fer',
+    subtitle: 'Jefe Final Supremo',
+    abilityDescription: 'Ráfaga de corazones energéticos de alto impacto + carisma letal en la selva.',
+    accentColor: '#FF4F9A',
+    unlockBoss: 'PROFE_FER',
   },
 };
 
@@ -223,7 +293,27 @@ export const UPGRADE_RARITIES = {
   LEGENDARIO: { id: 'LEGENDARIO', label: 'LEGENDARIO', color: '#FFB300', baseWeight: 0.05 },
 };
 
-export const UPGRADE_STAT_KINDS = ['SPEED', 'DAMAGE', 'LUCK', 'FIRE_RATE', 'ARSENAL', 'ARMOR'];
+export const UPGRADE_STAT_KINDS = [
+  'SPEED',
+  'DAMAGE',
+  'LUCK',
+  'FIRE_RATE',
+  'ARMOR',
+  'HEAVY_CALIBER',
+  'MULTISHOT',
+  'PIERCE',
+  'DALTON_SPREAD',
+  'DALTON_SHIELD_REGEN',
+  'DALTON_CORE',
+  'SCHRO_SWARM',
+  'SCHRO_BLAST',
+  'SCHRO_TRACKING',
+  'BOHR_ELECTRON',
+  'BOHR_SPIN',
+  'BOHR_BOLT',
+  'FER_HEART_WAVE',
+  'FER_AURA',
+];
 
 export const CHALLENGE_BANK = [
   {
@@ -294,6 +384,264 @@ export const SYNTHESIS_RECIPES = [
     equation: 'CH4 + O2 -> CO2 + H2O',
     productFormula: 'CO2',
     resultNote: 'Reacción completa de hidrocarburo.',
+  },
+];
+
+export const NOMENCLATURE_FAMILIES = [
+  { id: 'OXIDOS_BASICOS', label: 'Óxidos Básicos', color: '#FF7043' },
+  { id: 'OXIDOS_ACIDOS', label: 'Óxidos Ácidos (Anhídridos)', color: '#FFB300' },
+  { id: 'HIDROXIDOS', label: 'Hidróxidos (Bases)', color: '#00E5FF' },
+  { id: 'ACIDOS', label: 'Ácidos (Hidrácidos / Oxácidos)', color: '#00E676' },
+  { id: 'HIDRUROS', label: 'Hidruros', color: '#D580FF' },
+  { id: 'SALES', label: 'Sales y Mezclas Comunes', color: '#FF4F9A' },
+];
+
+export const NOMENCLATURE_COMPOUNDS = [
+  // Óxidos Básicos (Metal + O)
+  {
+    formula: 'FeO',
+    family: 'OXIDOS_BASICOS',
+    systematic: 'Monóxido de hierro',
+    stock: 'Óxido de hierro (II)',
+    traditional: 'Óxido ferroso',
+    oxidationNote: 'Fe (+2), O (-2)',
+  },
+  {
+    formula: 'Fe2O3',
+    family: 'OXIDOS_BASICOS',
+    systematic: 'Trióxido de dihierro',
+    stock: 'Óxido de hierro (III)',
+    traditional: 'Óxido férrico',
+    oxidationNote: 'Fe (+3), O (-2)',
+  },
+  {
+    formula: 'Cu2O',
+    family: 'OXIDOS_BASICOS',
+    systematic: 'Monóxido de dicobre',
+    stock: 'Óxido de cobre (I)',
+    traditional: 'Óxido cuproso',
+    oxidationNote: 'Cu (+1), O (-2)',
+  },
+  {
+    formula: 'CuO',
+    family: 'OXIDOS_BASICOS',
+    systematic: 'Monóxido de cobre',
+    stock: 'Óxido de cobre (II)',
+    traditional: 'Óxido cúprico',
+    oxidationNote: 'Cu (+2), O (-2)',
+  },
+  {
+    formula: 'Na2O',
+    family: 'OXIDOS_BASICOS',
+    systematic: 'Monóxido de disodio',
+    stock: 'Óxido de sodio',
+    traditional: 'Óxido sódico',
+    oxidationNote: 'Na (+1), O (-2)',
+  },
+  {
+    formula: 'CaO',
+    family: 'OXIDOS_BASICOS',
+    systematic: 'Monóxido de calcio',
+    stock: 'Óxido de calcio',
+    traditional: 'Óxido cálcico (cal viva)',
+    oxidationNote: 'Ca (+2), O (-2)',
+  },
+  {
+    formula: 'Al2O3',
+    family: 'OXIDOS_BASICOS',
+    systematic: 'Trióxido de dialuminio',
+    stock: 'Óxido de aluminio',
+    traditional: 'Óxido alumínico',
+    oxidationNote: 'Al (+3), O (-2)',
+  },
+  // Óxidos Ácidos / Anhídridos (No Metal + O)
+  {
+    formula: 'CO',
+    family: 'OXIDOS_ACIDOS',
+    systematic: 'Monóxido de carbono',
+    stock: 'Óxido de carbono (II)',
+    traditional: 'Anhídrido carbonoso',
+    oxidationNote: 'C (+2), O (-2)',
+  },
+  {
+    formula: 'CO2',
+    family: 'OXIDOS_ACIDOS',
+    systematic: 'Dióxido de carbono',
+    stock: 'Óxido de carbono (IV)',
+    traditional: 'Anhídrido carbónico',
+    oxidationNote: 'C (+4), O (-2)',
+  },
+  {
+    formula: 'SO2',
+    family: 'OXIDOS_ACIDOS',
+    systematic: 'Dióxido de azufre',
+    stock: 'Óxido de azufre (IV)',
+    traditional: 'Anhídrido sulfuroso',
+    oxidationNote: 'S (+4), O (-2)',
+  },
+  {
+    formula: 'SO3',
+    family: 'OXIDOS_ACIDOS',
+    systematic: 'Trióxido de azufre',
+    stock: 'Óxido de azufre (VI)',
+    traditional: 'Anhídrido sulfúrico',
+    oxidationNote: 'S (+6), O (-2)',
+  },
+  {
+    formula: 'Cl2O',
+    family: 'OXIDOS_ACIDOS',
+    systematic: 'Monóxido de dicloro',
+    stock: 'Óxido de cloro (I)',
+    traditional: 'Anhídrido hipocloroso',
+    oxidationNote: 'Cl (+1), O (-2)',
+  },
+  {
+    formula: 'Cl2O7',
+    family: 'OXIDOS_ACIDOS',
+    systematic: 'Heptóxido de dicloro',
+    stock: 'Óxido de cloro (VII)',
+    traditional: 'Anhídrido perclórico',
+    oxidationNote: 'Cl (+7), O (-2)',
+  },
+  // Hidróxidos (Metal + OH)
+  {
+    formula: 'NaOH',
+    family: 'HIDROXIDOS',
+    systematic: 'Hidróxido de sodio',
+    stock: 'Hidróxido de sodio',
+    traditional: 'Hidróxido sódico (sosa cáustica)',
+    oxidationNote: 'Na (+1), OH (-1)',
+  },
+  {
+    formula: 'Ca(OH)2',
+    family: 'HIDROXIDOS',
+    systematic: 'Dihidróxido de calcio',
+    stock: 'Hidróxido de calcio',
+    traditional: 'Hidróxido cálcico (cal apagada)',
+    oxidationNote: 'Ca (+2), OH (-1)',
+  },
+  {
+    formula: 'Fe(OH)2',
+    family: 'HIDROXIDOS',
+    systematic: 'Dihidróxido de hierro',
+    stock: 'Hidróxido de hierro (II)',
+    traditional: 'Hidróxido ferroso',
+    oxidationNote: 'Fe (+2), OH (-1)',
+  },
+  {
+    formula: 'Fe(OH)3',
+    family: 'HIDROXIDOS',
+    systematic: 'Trihidróxido de hierro',
+    stock: 'Hidróxido de hierro (III)',
+    traditional: 'Hidróxido férrico',
+    oxidationNote: 'Fe (+3), OH (-1)',
+  },
+  {
+    formula: 'Al(OH)3',
+    family: 'HIDROXIDOS',
+    systematic: 'Trihidróxido de aluminio',
+    stock: 'Hidróxido de aluminio',
+    traditional: 'Hidróxido alumínico',
+    oxidationNote: 'Al (+3), OH (-1)',
+  },
+  // Ácidos
+  {
+    formula: 'HCl',
+    family: 'ACIDOS',
+    systematic: 'Cloruro de hidrógeno',
+    stock: 'Cloruro de hidrógeno (ac.)',
+    traditional: 'Ácido clorhídrico',
+    oxidationNote: 'H (+1), Cl (-1)',
+  },
+  {
+    formula: 'H2S',
+    family: 'ACIDOS',
+    systematic: 'Sulfuro de dihidrógeno',
+    stock: 'Sulfuro de hidrógeno (ac.)',
+    traditional: 'Ácido sulfhídrico',
+    oxidationNote: 'H (+1), S (-2)',
+  },
+  {
+    formula: 'H2SO4',
+    family: 'ACIDOS',
+    systematic: 'Tetraoxosulfato (VI) de hidrógeno',
+    stock: 'Ácido tetraoxosulfúrico (VI)',
+    traditional: 'Ácido sulfúrico',
+    oxidationNote: 'H (+1), S (+6), O (-2)',
+  },
+  {
+    formula: 'HNO3',
+    family: 'ACIDOS',
+    systematic: 'Trioxonitrato (V) de hidrógeno',
+    stock: 'Ácido trioxonítrico (V)',
+    traditional: 'Ácido nítrico',
+    oxidationNote: 'H (+1), N (+5), O (-2)',
+  },
+  // Hidruros
+  {
+    formula: 'NaH',
+    family: 'HIDRUROS',
+    systematic: 'Monohidruro de sodio',
+    stock: 'Hidruro de sodio',
+    traditional: 'Hidruro sódico',
+    oxidationNote: 'Na (+1), H (-1)',
+  },
+  {
+    formula: 'NH3',
+    family: 'HIDRUROS',
+    systematic: 'Trihidruro de nitrógeno (Azano)',
+    stock: 'Hidruro de nitrógeno (III)',
+    traditional: 'Amoníaco',
+    oxidationNote: 'N (-3), H (+1)',
+  },
+  {
+    formula: 'CH4',
+    family: 'HIDRUROS',
+    systematic: 'Tetrahidruro de carbono',
+    stock: 'Hidruro de carbono (IV)',
+    traditional: 'Metano',
+    oxidationNote: 'C (-4), H (+1)',
+  },
+  // Sales y Mezclas Comunes
+  {
+    formula: 'NaCl',
+    family: 'SALES',
+    systematic: 'Monocloruro de sodio',
+    stock: 'Cloruro de sodio',
+    traditional: 'Cloruro sódico (sal común)',
+    oxidationNote: 'Na (+1), Cl (-1)',
+  },
+  {
+    formula: 'FeCl3',
+    family: 'SALES',
+    systematic: 'Tricloruro de hierro',
+    stock: 'Cloruro de hierro (III)',
+    traditional: 'Cloruro férrico',
+    oxidationNote: 'Fe (+3), Cl (-1)',
+  },
+  {
+    formula: 'CaSO4',
+    family: 'SALES',
+    systematic: 'Tetraoxosulfato (VI) de calcio',
+    stock: 'Sulfato de calcio',
+    traditional: 'Sulfato cálcico (yeso)',
+    oxidationNote: 'Ca (+2), S (+6), O (-2)',
+  },
+  {
+    formula: 'H2O',
+    family: 'SALES',
+    systematic: 'Monóxido de dihidrógeno (Oxidano)',
+    stock: 'Óxido de hidrógeno',
+    traditional: 'Agua',
+    oxidationNote: 'H (+1), O (-2)',
+  },
+  {
+    formula: 'H2O2',
+    family: 'SALES',
+    systematic: 'Dióxido de dihidrógeno',
+    stock: 'Peróxido de hidrógeno',
+    traditional: 'Agua oxigenada',
+    oxidationNote: 'H (+1), O (-1)',
   },
 ];
 

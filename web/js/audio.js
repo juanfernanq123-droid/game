@@ -305,6 +305,36 @@ export class GameAudioEngine {
         });
         break;
       }
+      case 'UPGRADE_READY': {
+        const notes = [587.33, 739.99, 880, 1174.66];
+        notes.forEach((f, idx) => {
+          const osc = ctx.createOscillator();
+          const g = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(f, t + idx * 0.06);
+          g.gain.setValueAtTime(vol * 0.45, t + idx * 0.06);
+          g.gain.exponentialRampToValueAtTime(0.001, t + idx * 0.06 + 0.14);
+          osc.connect(g);
+          g.connect(ctx.destination);
+          osc.start(t + idx * 0.06);
+          osc.stop(t + idx * 0.06 + 0.15);
+        });
+        break;
+      }
+      case 'KAMIKAZE_BOOM': {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(160, t);
+        osc.frequency.exponentialRampToValueAtTime(34, t + 0.28);
+        g.gain.setValueAtTime(vol * 0.72, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.30);
+        osc.connect(g);
+        g.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.31);
+        break;
+      }
     }
   }
 }

@@ -197,6 +197,16 @@ button {
   text-align: center;
 }
 
+.hud-right-cluster {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  pointer-events: auto;
+  transform: scale(var(--hud-scale));
+  transform-origin: top right;
+}
+
 .minimap-card {
   pointer-events: auto;
   background: rgba(23, 32, 27, 0.9);
@@ -207,8 +217,39 @@ button {
   flex-direction: column;
   align-items: center;
   gap: 2px;
-  transform: scale(var(--hud-scale));
-  transform-origin: top right;
+}
+
+.hud-upgrade-btn {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  background: linear-gradient(135deg, rgba(255, 179, 0, 0.95), rgba(255, 111, 0, 0.95));
+  color: #0e1310;
+  border: 1.5px solid #fff3cd;
+  border-radius: 10px;
+  padding: 6px 10px;
+  font-size: 0.72rem;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+  box-shadow: 0 0 16px rgba(255, 179, 0, 0.45);
+  animation: upgradePulse 1.5s ease-in-out infinite;
+  min-height: 34px;
+}
+
+.upgrade-count-pill {
+  background: #0e1310;
+  color: #ffb300;
+  border-radius: 999px;
+  padding: 2px 7px;
+  font-size: 0.68rem;
+  font-weight: 900;
+}
+
+@keyframes upgradePulse {
+  0%, 100% { transform: scale(1); box-shadow: 0 0 12px rgba(255, 179, 0, 0.4); }
+  50% { transform: scale(1.03); box-shadow: 0 0 22px rgba(255, 179, 0, 0.8); }
 }
 
 #minimap-canvas {
@@ -988,6 +1029,81 @@ button {
 .profile-card.active-profile .profile-badge {
   background: var(--emerald);
   color: var(--bg-dark);
+}
+
+/* Lab Zeta: Nomenclature Lab */
+.nom-legend-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.nom-legend-pill {
+  font-size: 0.72rem;
+  padding: 4px 8px;
+  border-radius: 7px;
+  background: var(--elevated);
+  border: 1px solid var(--border);
+}
+.nom-legend-pill.sys { border-color: rgba(0, 229, 255, 0.55); color: var(--cyan); }
+.nom-legend-pill.stock { border-color: rgba(255, 179, 0, 0.55); color: var(--amber); }
+.nom-legend-pill.trad { border-color: rgba(255, 79, 154, 0.55); color: #ff4f9a; }
+
+.nom-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+  gap: 10px;
+}
+.nom-card {
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  border-radius: 13px;
+  padding: 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.nom-card.owned {
+  background: linear-gradient(180deg, rgba(23, 32, 27, 0.98), rgba(33, 45, 38, 0.95));
+}
+.nom-formula {
+  font-size: 1.18rem;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+}
+.nom-fam-pill {
+  font-size: 0.66rem;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid;
+}
+.nom-systems-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.nom-sys-box {
+  background: var(--bg-dark);
+  border: 1px solid var(--border);
+  border-left-width: 3px;
+  border-radius: 8px;
+  padding: 6px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.nom-sys-box.sys { border-left-color: var(--cyan); }
+.nom-sys-box.stock { border-left-color: var(--amber); }
+.nom-sys-box.trad { border-left-color: #ff4f9a; }
+.nom-sys-label {
+  font-size: 0.63rem;
+  font-weight: 800;
+  color: var(--text-muted);
+  letter-spacing: 0.04em;
+}
+.nom-sys-box strong {
+  font-size: 0.85rem;
+  color: var(--text-primary);
 }
 
 /* Portrait compact screen fallback */

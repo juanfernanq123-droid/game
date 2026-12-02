@@ -1,8 +1,11 @@
 import {
   BOSS_KINDS,
+  DALTON_SHIELD_COOLDOWN_MS,
+  ENEMY_FACTIONS,
   PLAYABLE_HEROES,
   WEAPON_TYPES,
   bossTierDescription,
+  factionForBossCount,
 } from './constants.js';
 import { GameAudioEngine } from './audio.js';
 import {
@@ -100,6 +103,20 @@ async function bootstrap() {
       luckBonus: st.player.luckBonus,
       bonusMaxHp: Math.max(0, st.player.maxHp - 100),
       shield: st.player.shield,
+      bulletSizeMultiplier: st.player.bulletSizeMultiplier,
+      multiShotCount: st.player.multiShotCount,
+      pierceChance: st.player.pierceChance,
+      daltonShotCount: st.player.daltonShotCount,
+      daltonShieldCooldownReductionMs: st.player.daltonShieldCooldownReductionMs,
+      schroCatCount: st.player.schroCatCount,
+      schroBlastScale: st.player.schroBlastScale,
+      schroTrackingBoost: st.player.schroTrackingBoost,
+      bohrElectronCount: st.player.bohrElectronCount,
+      bohrSpinBoost: st.player.bohrSpinBoost,
+      bohrBoltCount: st.player.bohrBoltCount,
+      ferHeartCount: st.player.ferHeartCount,
+      ferHeartPower: st.player.ferHeartPower,
+      pendingUpgradeCount: st.pendingUpgradeCount,
       acquiredUpgrades: st.acquiredUpgrades.map(serializeUpgradeCard),
       unlockedBossHeroes: [...st.unlockedBossHeroes],
       activeHero: st.player.hero,
@@ -201,7 +218,7 @@ async function bootstrap() {
   });
   worldCanvas.addEventListener('mousedown', (e) => {
     if (e.button !== 0) return;
-    if (sim.settings.controlMode !== 'PC' || sim.settings.pcAimMode !== 'MOUSE' || sim.isPaused()) return;
+    if (sim.settings.controlMode !== 'PC' || sim.isPaused()) return;
     unlockAudioOnce();
     const rect = worldCanvas.getBoundingClientRect();
     mouseScreen = { x: e.clientX - rect.left, y: e.clientY - rect.top };
@@ -289,6 +306,7 @@ async function bootstrap() {
 
     if (e.code === 'Escape') {
       if (st.activeLab) sim.closeActiveLab();
+      else if (st.pendingUpgradeChoices.length > 0) sim.cancelUpgradeDraft();
       else if (st.showSettings) sim.toggleSettings(false);
       else if (st.showRegistry) sim.toggleRegistry(false);
       else if (st.showHeroSelect) sim.toggleHeroSelect(false);
@@ -319,6 +337,8 @@ async function bootstrap() {
     } else if (e.code === 'KeyM') {
       sim.toggleFullMap();
       syncAllDom();
+    } else if (e.code === 'KeyU') {
+      if (sim.openNextUpgradeDraft()) syncAllDom();
     }
   });
 
@@ -374,6 +394,14 @@ async function bootstrap() {
   $('btn-close-heroes').addEventListener('click', () => { sim.toggleHeroSelect(false); syncAllDom(); });
 
   $('btn-minimap').addEventListener('click', () => { sim.toggleFullMap(); syncAllDom(); });
+  $('btn-hud-upgrade').addEventListener('click', () => {
+    unlockAudioOnce();
+    if (sim.openNextUpgradeDraft()) syncAllDom();
+  });
+  $('btn-close-upgrade').addEventListener('click', () => {
+    sim.cancelUpgradeDraft();
+    syncAllDom();
+  });
   $('btn-close-fullmap').addEventListener('click', () => { sim.toggleFullMap(); syncAllDom(); });
   $('btn-close-fullmap-cta').addEventListener('click', () => { sim.toggleFullMap(); syncAllDom(); });
   $('btn-interact-lab').addEventListener('click', () => {
@@ -406,6 +434,11 @@ async function bootstrap() {
     persistSettings();
     syncAllDom();
   });
+  $('chk-mobile-manual-fire').addEventListener('change', (e) => {
+    sim.settings.mobileManualFire = e.target.checked;
+    persistSettings();
+    syncAllDom();
+  });
   $('chk-mobile-orientation-tip').addEventListener('change', (e) => {
     sim.settings.mobileShowOrientationTip = e.target.checked;
     persistSettings();
@@ -433,10 +466,22 @@ async function bootstrap() {
     persistSettings();
     syncAllDom();
   });
+  $('chk-pc-manual-fire').addEventListener('change', (e) => {
+    sim.settings.pcManualFire = e.target.checked;
+    persistSettings();
+    syncAllDom();
+  });
   $('chk-pc-hints').addEventListener('change', (e) => {
     sim.settings.pcShowHints = e.target.checked;
     persistSettings();
     syncAllDom();
+  });
+  document.querySelectorAll('[data-hero-style]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      sim.settings.heroStyle = btn.getAttribute('data-hero-style') || 'CLASSIC';
+      persistSettings();
+      syncAllDom();
+    });
   });
 
   document.querySelectorAll('[data-target][data-zoom]').forEach((btn) => {
@@ -563,6 +608,7 @@ async function bootstrap() {
     $('lbl-btn-scale').textContent = `${Math.round(sim.settings.buttonScale * 100)}%`;
     $('rng-mobile-hud-scale').value = String(sim.settings.mobileHudScale);
     $('lbl-mobile-hud-scale').textContent = `${Math.round(sim.settings.mobileHudScale * 100)}%`;
+    $('chk-mobile-manual-fire').checked = sim.settings.mobileManualFire;
     $('chk-mobile-orientation-tip').checked = sim.settings.mobileShowOrientationTip;
 
     $('rng-pc-cam-zoom').value = String(sim.settings.pcCameraZoom);
@@ -571,7 +617,11 @@ async function bootstrap() {
     $('lbl-pc-hud-scale').textContent = `${Math.round(sim.settings.pcHudScale * 100)}%`;
     $('btn-pc-aim-auto').classList.toggle('active', sim.settings.pcAimMode === 'AUTO');
     $('btn-pc-aim-mouse').classList.toggle('active', sim.settings.pcAimMode === 'MOUSE');
+    $('chk-pc-manual-fire').checked = sim.settings.pcManualFire;
     $('chk-pc-hints').checked = sim.settings.pcShowHints;
+    document.querySelectorAll('[data-hero-style]').forEach((btn) => {
+      btn.classList.toggle('active', btn.getAttribute('data-hero-style') === sim.settings.heroStyle);
+    });
 
     document.querySelectorAll('[data-target][data-zoom]').forEach((btn) => {
       const target = btn.getAttribute('data-target');
@@ -604,22 +654,33 @@ async function bootstrap() {
             <span class="rarity-badge" style="background:${c.rarity.color}">${c.badgeText}</span>
           </div>
         `).join('')
-        : '<div class="muted-copy">Aún no has elegido cartas de mejora. Vence zombies en combate para desbloquear tu primer borrador.</div>';
+        : '<div class="muted-copy">Aún no has elegido cartas de mejora. Vence enemigos en combate y pulsa el botón debajo del mapa cuando esté listo.</div>';
+
+      const heroSpecificPill = p.hero === 'COMMANDO'
+        ? `<div class="stat-pill"><span>Disparo Comando</span><strong>×${p.multiShotCount} • Perf ${Math.round(p.pierceChance * 100)}% • Bal ${Math.round(p.bulletSizeMultiplier * 100)}%</strong></div>`
+        : p.hero === 'DALTON'
+          ? `<div class="stat-pill"><span>Dalton</span><strong>${p.daltonShotCount} esf. • Rec ${Math.round((DALTON_SHIELD_COOLDOWN_MS - p.daltonShieldCooldownReductionMs) / 1000)}s</strong></div>`
+          : p.hero === 'SCHRODINGER'
+            ? `<div class="stat-pill"><span>Schrödinger</span><strong>${p.schroCatCount} gato(s) • Área ${Math.round(p.schroBlastScale * 100)}%</strong></div>`
+            : p.hero === 'BOHR'
+              ? `<div class="stat-pill"><span>Bohr</span><strong>${p.bohrElectronCount} e⁻ • Ráfaga ${p.bohrBoltCount}</strong></div>`
+              : `<div class="stat-pill"><span>Profe Fer</span><strong>${p.ferHeartCount} ♥ • Pot ${Math.round(p.ferHeartPower * 100)}%</strong></div>`;
 
       $('settings-tab-skills').innerHTML = `
         <div class="lab-card" style="border-color:#00E5FF">
-          <div class="cyan-text small-label">ESTADÍSTICAS ACTUALES DEL SOLDADO</div>
+          <div class="cyan-text small-label">ESTADÍSTICAS ACTUALES (${PLAYABLE_HEROES[p.hero].displayName})</div>
           <div class="stat-grid">
             <div class="stat-pill"><span>Salud Máx</span><strong>${p.maxHp} HP</strong></div>
             <div class="stat-pill"><span>Velocidad</span><strong>${Math.round(p.speedMultiplier * 100)}%</strong></div>
             <div class="stat-pill"><span>Daño</span><strong>${Math.round(p.damageMultiplier * 100)}%</strong></div>
             <div class="stat-pill"><span>Cadencia</span><strong>${Math.round(p.fireRateMultiplier * 100)}%</strong></div>
             <div class="stat-pill"><span>Suerte Botín</span><strong>+${Math.round(p.luckBonus * 100)}%</strong></div>
-            <div class="stat-pill"><span>Próxima carta</span><strong>${st.enemiesDefeated}/${st.nextUpgradeKillsTarget} ☠</strong></div>
+            ${heroSpecificPill}
+            <div class="stat-pill"><span>Próxima mejora</span><strong>${st.enemiesDefeated}/${st.nextUpgradeKillsTarget} ☠</strong></div>
           </div>
         </div>
         <div class="lab-card">
-          <div class="amber-text small-label">CARTAS ADQUIRIDAS (${st.acquiredUpgrades.length})</div>
+          <div class="amber-text small-label">CARTAS ADQUIRIDAS (${st.acquiredUpgrades.length}) • EN COLA: ${st.pendingUpgradeCount}</div>
           ${cardsHtml}
         </div>
       `;
@@ -730,8 +791,10 @@ async function bootstrap() {
 
     const nextTier = st.upgradeTier + 1;
     const nextKills = 14 + nextTier * 10;
-    $('upgrade-modal-title').textContent = `✨ MEJORA DE SOLDADO — NIVEL ${nextTier}`;
-    $('upgrade-modal-sub').textContent = `Elige 1 carta para potenciar tus estadísticas. Próxima selección tras vencer +${nextKills} zombies adicionales.`;
+    const heroName = PLAYABLE_HEROES[st.player.hero]?.displayName || 'COMANDO';
+    const remainingText = st.pendingUpgradeCount > 1 ? ` (${st.pendingUpgradeCount} acumuladas)` : '';
+    $('upgrade-modal-title').textContent = `✨ MEJORA DE ${heroName.toUpperCase()} — NIVEL ${nextTier}${remainingText}`;
+    $('upgrade-modal-sub').textContent = `Elige 1 carta exclusiva/táctica para ${heroName}. Próxima carga tras vencer +${nextKills} enemigos.`;
 
     const grid = $('upgrade-cards-grid');
     grid.innerHTML = '';
@@ -795,18 +858,35 @@ async function bootstrap() {
       hpBar.className = `progress-fill ${p.hp < 35 ? 'crimson' : ''}`;
 
       $('hud-wave-label').textContent = `OLEADA ${st.waveNumber}`;
-      $('hud-shield-upgrade').textContent = p.shield > 0 ? `🛡 ESCUDO +${p.shield}` : `MEJORA ${st.enemiesDefeated}/${st.nextUpgradeKillsTarget}`;
-      $('hud-shield-upgrade').className = p.shield > 0 ? 'cyan-text' : 'amber-text';
-      $('hud-slow-or-upgrade').textContent = p.slowMs > 0 ? 'CONGELADO' : p.shield > 0 ? `MEJ ${st.enemiesDefeated}/${st.nextUpgradeKillsTarget}` : '';
+      const factionLabel = ENEMY_FACTIONS[factionForBossCount(st.bossesDefeatedCount)]?.label || 'Horda';
+      if (p.hero === 'DALTON') {
+        $('hud-shield-upgrade').textContent = p.heroShieldActive
+          ? `🛡 ATÓMICO ${p.heroShieldHp}/${p.heroShieldMaxHp}`
+          : `🛡 REC ${(p.heroShieldRechargeMs / 1000).toFixed(0)}s`;
+        $('hud-shield-upgrade').className = p.heroShieldActive ? 'cyan-text' : 'amber-text';
+      } else {
+        $('hud-shield-upgrade').textContent = p.shield > 0 ? `🛡 ESCUDO +${p.shield}` : `MEJORA ${st.enemiesDefeated}/${st.nextUpgradeKillsTarget}`;
+        $('hud-shield-upgrade').className = p.shield > 0 ? 'cyan-text' : 'amber-text';
+      }
+      $('hud-slow-or-upgrade').textContent = p.slowMs > 0
+        ? 'CONGELADO'
+        : (p.shield > 0 || p.hero === 'DALTON')
+          ? `MEJ ${st.enemiesDefeated}/${st.nextUpgradeKillsTarget}`
+          : '';
 
       const wDef = WEAPON_TYPES[p.weapon];
-      const ammoStr = p.weapon === 'PISTOL' ? '∞' : String(p.specialAmmo);
       const wEl = $('hud-weapon-label');
-      wEl.textContent = `${wDef.label} (${ammoStr})`;
-      wEl.style.color = wDef.color;
+      if (p.hero === 'COMMANDO') {
+        wEl.textContent = `BALAS ×${p.multiShotCount} • PERF ${Math.round(p.pierceChance * 100)}%`;
+        wEl.style.color = wDef.color;
+      } else {
+        const hColor = PLAYABLE_HEROES[p.hero]?.accentColor || '#00E5FF';
+        wEl.textContent = PLAYABLE_HEROES[p.hero]?.subtitle.toUpperCase() || wDef.label;
+        wEl.style.color = hColor;
+      }
 
-      $('hud-horde-label').textContent = `HORDA ${st.enemies.length + st.waveRemainingToSpawn}`;
-      $('hud-kills-label').textContent = `ZOMBIES ${st.enemiesDefeated}`;
+      $('hud-horde-label').textContent = `${factionLabel.split(' ')[0].toUpperCase()} ${st.enemies.length + st.waveRemainingToSpawn}`;
+      $('hud-kills-label').textContent = `BAJAS ${st.enemiesDefeated}`;
       $('hud-elems-label').textContent = `ELEM ${st.collectedElements.size}/118`;
       $('hud-rank-count').textContent = String(cloud.records.length);
 
@@ -814,7 +894,13 @@ async function bootstrap() {
       const heroBtn = $('btn-hud-hero');
       heroBtn.style.borderColor = hDef.accentColor;
       heroBtn.style.color = hDef.accentColor;
-      $('hud-hero-label').textContent = `${hDef.displayName} (${1 + st.unlockedBossHeroes.size}/4)`;
+      $('hud-hero-label').textContent = `${hDef.displayName} (${1 + st.unlockedBossHeroes.size}/5)`;
+
+      const upgBtn = $('btn-hud-upgrade');
+      upgBtn.classList.toggle('hidden', st.pendingUpgradeCount <= 0);
+      if (st.pendingUpgradeCount > 0) {
+        $('hud-upgrade-badge').textContent = `×${st.pendingUpgradeCount}`;
+      }
 
       // Boss Banner
       const bossEntity = st.enemies.find((e) => e.kind === 'BOSS');
@@ -834,7 +920,7 @@ async function bootstrap() {
           shieldWrap.classList.remove('hidden');
           const sPct = bossEntity.forceFieldActive && bossEntity.forceFieldMaxHp > 0
             ? (bossEntity.forceFieldHp / bossEntity.forceFieldMaxHp) * 100
-            : (1 - bossEntity.shieldRechargeMs / 8500) * 100;
+            : (1 - bossEntity.shieldRechargeMs / DALTON_SHIELD_COOLDOWN_MS) * 100;
           const sBar = $('boss-shield-bar');
           sBar.style.width = `${Math.max(0, Math.min(100, sPct))}%`;
           sBar.style.background = bossEntity.forceFieldActive ? '#00E5FF' : '#FFB300';
@@ -846,8 +932,10 @@ async function bootstrap() {
           shieldWrap.classList.add('hidden');
           $('boss-ability-label').textContent = bossEntity.bossKind === 'SCHRODINGER'
             ? 'LANZANDO GATOS CUÁNTICOS'
-            : 'ÓRBITAS PLANETARIAS GIRATORIAS';
-          $('boss-ability-label').style.color = '#FFB300';
+            : bossEntity.bossKind === 'PROFE_FER'
+              ? '♥ CORAZONES LETALES — 1 TOQUE MORTAL SIN ESCUDO'
+              : 'ÓRBITAS PLANETARIAS GIRATORIAS';
+          $('boss-ability-label').style.color = bossEntity.bossKind === 'PROFE_FER' ? '#FF4F9A' : '#FFB300';
         }
       }
 
@@ -861,17 +949,18 @@ async function bootstrap() {
       $('hud-overlay').style.setProperty('--hud-scale', String(hudScale));
       const scale = sim.settings.buttonScale;
       joyZone.classList.toggle('hidden', !isCel);
-      fireBtn.classList.toggle('hidden', !isCel);
+      fireBtn.classList.toggle('hidden', !isCel || !sim.settings.mobileManualFire);
       const hintsEl = $('pc-controls-hint');
       hintsEl.classList.toggle('hidden', isCel || !sim.settings.pcShowHints);
       if (!isCel) {
-        hintsEl.textContent = sim.settings.pcAimMode === 'MOUSE'
-          ? 'PC: [A W S D] Mover • [Ratón/Clic] Apuntar y Disparar • [E] Lab • [M] Mapa'
-          : 'PC: [A W S D] Mover • [ESPACIO] Disparar (Auto) • [E] Lab • [M] Mapa';
+        const aimPart = sim.settings.pcAimMode === 'MOUSE' ? '[Ratón] Apuntar' : 'Auto-apuntado';
+        const firePart = sim.settings.pcManualFire ? '[Clic/Espacio] Disparar' : 'Auto-disparo ON';
+        const upgPart = st.pendingUpgradeCount > 0 ? ' • [U] Mejora' : '';
+        hintsEl.textContent = `PC: [AWSD] Mover • ${aimPart} • ${firePart} • [E] Lab • [M] Mapa${upgPart}`;
       }
       joyZone.style.transform = `scale(${scale})`;
       fireBtn.style.transform = `scale(${scale})`;
-      $('fire-btn-label').textContent = p.weapon === 'PISTOL' ? 'FUEGO' : 'RAFAGA';
+      $('fire-btn-label').textContent = 'FUEGO';
 
       // Nearby lab CTA
       const interactBtn = $('btn-interact-lab');
@@ -994,6 +1083,7 @@ async function bootstrap() {
     const prevWave = sim.state.waveNumber;
     const prevElems = sim.state.collectedElements.size;
     const prevUpgradesLen = sim.state.pendingUpgradeChoices.length;
+    const prevPendingUpgCount = sim.state.pendingUpgradeCount;
     const prevNearby = sim.state.nearbyLab?.type || null;
     const prevHeroOpen = sim.state.showHeroSelect;
     const prevBanner = sim.state.bannerAnnouncement;
@@ -1029,6 +1119,7 @@ async function bootstrap() {
       prevWave !== sim.state.waveNumber ||
       prevElems !== sim.state.collectedElements.size ||
       prevUpgradesLen !== sim.state.pendingUpgradeChoices.length ||
+      prevPendingUpgCount !== sim.state.pendingUpgradeCount ||
       prevNearby !== (sim.state.nearbyLab?.type || null) ||
       prevHeroOpen !== sim.state.showHeroSelect ||
       prevBanner !== sim.state.bannerAnnouncement;

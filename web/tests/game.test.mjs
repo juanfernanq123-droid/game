@@ -3,7 +3,20 @@ import assert from 'node:assert/strict';
 
 import { ALL_ELEMENTS, ELEMENTS_BY_SYMBOL } from '../js/elements.js';
 import { balanceEquation, calculateMolarMass } from '../js/chemistry.js';
-import { maxAtomicNumberForBossTier, PLAYER_SPAWN_X, PLAYER_SPAWN_Y, WORLD_WIDTH, WORLD_HEIGHT } from '../js/constants.js';
+import {
+  BOSS_KINDS,
+  DALTON_SHIELD_COOLDOWN_MS,
+  ENEMY_KINDS,
+  LAB_DEFINITIONS,
+  NOMENCLATURE_COMPOUNDS,
+  PLAYER_SPAWN_X,
+  PLAYER_SPAWN_Y,
+  WORLD_HEIGHT,
+  WORLD_WIDTH,
+  bossForWave,
+  factionForBossCount,
+  maxAtomicNumberForBossTier,
+} from '../js/constants.js';
 import { GameSimulation } from '../js/gameEngine.js';
 import { computeCameraView } from '../js/renderer.js';
 
@@ -89,7 +102,7 @@ test('GameSimulation auto-pauses when settings or isolated lab are open and resu
   assert.equal(sim.isPaused(), false);
 });
 
-test('Dalton boss shield absorbs damage until broken, then allows HP damage and recharges after 8.5s', () => {
+test('Dalton boss shield absorbs damage until broken, then allows HP damage and recharges after 45s', () => {
   let now = 1000;
   const sim = new GameSimulation({ nowFn: () => now });
   sim.startMission();
@@ -148,7 +161,7 @@ test('Dalton boss shield absorbs damage until broken, then allows HP damage and 
   let bossBroken = sim.state.enemies.find((e) => e.bossKind === 'DALTON');
   assert.equal(bossBroken.forceFieldActive, false);
   assert.equal(bossBroken.forceFieldHp, 0);
-  assert.ok(bossBroken.shieldRechargeMs > 8400);
+  assert.ok(bossBroken.shieldRechargeMs > 44800, `Expected 45s cooldown, got ${bossBroken.shieldRechargeMs}`);
   assert.equal(bossBroken.hp, initialHp, 'Breaking hit breaks shield without bypassing it');
 
   // Hit while shield is broken -> damages Dalton HP
@@ -170,12 +183,12 @@ test('Dalton boss shield absorbs damage until broken, then allows HP damage and 
   let bossDamaged = sim.state.enemies.find((e) => e.bossKind === 'DALTON');
   assert.equal(bossDamaged.hp, initialHp - 400);
 
-  // Step 8.5s without killing -> shield reactivates
-  for (let i = 0; i < 200; i++) {
+  // Step 45s without killing -> shield stays down at 40s, reactivates at 45s
+  for (let i = 0; i < 1000; i++) {
     bossDamaged.shootCooldownMs = 999999;
     sim.state.player.hp = 100;
-    now += 45;
-    sim.step(45, now);
+    now += 46;
+    sim.step(46, now);
     bossDamaged = sim.state.enemies.find((e) => e.bossKind === 'DALTON');
     if (bossDamaged.forceFieldActive) break;
   }
@@ -346,4 +359,314 @@ test('GameSimulation uses manual mouse aim only in PC MOUSE mode and auto-aims i
   sim.step(16, 1016);
   assert.ok(Math.abs(sim.state.player.aimAngleRad) < 0.01);
 });
+
+test('Playable Dalton hero shield waits 45 seconds to recharge after breaking', () => {
+  let now = 1000;
+  const sim = new GameSimulation({ nowFn: () => now });
+  sim.startMission();
+  sim.state.unlockedBossHeroes.add('DALTON');
+  sim.selectPlayableHero('DALTON');
+  sim.state.enemies = [];
+  sim.state.waveRemainingToSpawn = 0;
+
+  assert.equal(sim.state.player.heroShieldActive, true);
+  assert.equal(sim.state.player.heroShieldHp, 120);
+
+  // Incoming projectile breaks Dalton hero shield
+  sim.state.projectiles.push({
+    id: 9200,
+    x: sim.state.player.x,
+    y: sim.state.player.y,
+    vx: 0,
+    vy: 0,
+    fromPlayer: false,
+    damage: 140,
+    color: '#FF3D57',
+    radius: 10,
+    lifeMs: 500,
+    kind: 'ACID',
+  });
+  now += 20;
+  sim.step(20, now);
+
+  assert.equal(sim.state.player.heroShieldActive, false);
+  assert.equal(sim.state.player.heroShieldHp, 0);
+  assert.ok(
+    sim.state.player.heroShieldRechargeMs > DALTON_SHIELD_COOLDOWN_MS - 100,
+    `Expected ~45s cooldown, got ${sim.state.player.heroShieldRechargeMs}`
+  );
+  assert.equal(sim.state.player.hp, 100, 'Shield break absorbs hit cleanly');
+
+  // After ~44s, still recharging; at 45s+, regenerates
+  for (let i = 0; i < 950; i++) {
+    sim.state.enemies = [];
+    sim.state.waveRemainingToSpawn = 0;
+    sim.state.player.hp = 100;
+    now += 46;
+    sim.step(46, now);
+  }
+  assert.equal(sim.state.player.heroShieldActive, false);
+  for (let i = 0; i < 60; i++) {
+    sim.state.enemies = [];
+    sim.state.waveRemainingToSpawn = 0;
+    sim.state.player.hp = 100;
+    now += 46;
+    sim.step(46, now);
+  }
+  assert.equal(sim.state.player.heroShieldActive, true);
+  assert.equal(sim.state.player.heroShieldHp, 120);
+});
+
+test('Upgrades queue non-intrusively, play UPGRADE_READY SFX, and tailor cards per hero', () => {
+  const sfx = [];
+  let now = 1000;
+  const sim = new GameSimulation({ onPlaySfx: (e) => sfx.push(e), nowFn: () => now });
+  sim.startMission();
+
+  // Place weak zombie in front of player and kill 12+ times
+  sim.state.enemies = [];
+  for (let i = 0; i < 12; i++) {
+    const z = sim.spawnSingleZombieForWave(1, PLAYER_SPAWN_X, PLAYER_SPAWN_Y, 0);
+    z.hp = 10;
+    z.x = PLAYER_SPAWN_X + 60;
+    z.y = PLAYER_SPAWN_Y;
+    sim.state.enemies.push(z);
+    sim.state.projectiles.push({
+      id: 9300 + i,
+      x: z.x - 2,
+      y: z.y,
+      vx: 300,
+      vy: 0,
+      fromPlayer: true,
+      damage: 50,
+      color: '#FFD54F',
+      radius: 8,
+      lifeMs: 400,
+      kind: 'STANDARD',
+    });
+  }
+  sim.step(20, now + 20);
+
+  assert.equal(sim.state.pendingUpgradeCount, 1);
+  assert.equal(sim.state.pendingUpgradeChoices.length, 0, 'Must NOT pop modal automatically in player face');
+  assert.ok(sfx.includes('UPGRADE_READY'));
+
+  // Open queued draft via button action, cancel to defer, then reopen & pick
+  assert.equal(sim.openNextUpgradeDraft(), true);
+  assert.equal(sim.state.pendingUpgradeChoices.length, 3);
+  sim.cancelUpgradeDraft();
+  assert.equal(sim.state.pendingUpgradeChoices.length, 0);
+  assert.equal(sim.state.pendingUpgradeCount, 1);
+
+  // Commando receives shot modifiers; Boss heroes never receive Commando-only shot modifiers
+  const commandoCards = sim.generateThreeUpgradeCards(0, sim._createPlayerState({ hero: 'COMMANDO' }));
+  assert.equal(commandoCards.length, 3);
+
+  for (const bossHero of ['DALTON', 'SCHRODINGER', 'BOHR', 'PROFE_FER']) {
+    for (let k = 0; k < 20; k++) {
+      const cards = sim.generateThreeUpgradeCards(0.2, sim._createPlayerState({ hero: bossHero }));
+      for (const c of cards) {
+        assert.ok(
+          !['HEAVY_CALIBER', 'MULTISHOT', 'PIERCE'].includes(c.statKind),
+          `Boss hero ${bossHero} must not receive Commando card ${c.statKind}`
+        );
+      }
+    }
+  }
+});
+
+test('Commando MULTISHOT caps at 5, HEAVY_CALIBER lowers fire rate, and PIERCE hits enemies behind', () => {
+  let now = 2000;
+  const sim = new GameSimulation({ nowFn: () => now, rng: () => 0.01 });
+  sim.startMission();
+  sim.state.enemies = [];
+
+  for (let i = 0; i < 6; i++) {
+    sim.selectUpgradeCard({
+      id: `ms_${i}`,
+      rarity: { id: 'RARO', label: 'RARO', color: '#00E5FF' },
+      statKind: 'MULTISHOT',
+      title: 'Multishot',
+      badgeText: '+1 BALA',
+      description: '',
+    });
+  }
+  assert.equal(sim.state.player.multiShotCount, 5, 'Multishot must cap at 5');
+
+  const rofBefore = sim.state.player.fireRateMultiplier;
+  sim.selectUpgradeCard({
+    id: 'hc_1',
+    rarity: { id: 'RARO', label: 'RARO', color: '#00E5FF' },
+    statKind: 'HEAVY_CALIBER',
+    title: 'Calibre Pesado',
+    badgeText: '+DAÑO / -CAD',
+    description: '',
+  });
+  assert.ok(sim.state.player.bulletSizeMultiplier > 1.0);
+  assert.ok(sim.state.player.fireRateMultiplier < rofBefore, 'HEAVY_CALIBER must lower fire rate');
+
+  // Fire and confirm 5 spread bullets spawn
+  sim.setFiring(true);
+  sim.step(16, now + 16);
+  const playerBullets = sim.state.projectiles.filter((p) => p.fromPlayer);
+  assert.equal(playerBullets.length, 5);
+
+  // Piercing test: rng=0.01 < pierceChance=0.5 allows piercing through enemy 1 to enemy 2
+  sim.state.projectiles = [{
+    id: 9400,
+    x: PLAYER_SPAWN_X + 90,
+    y: PLAYER_SPAWN_Y,
+    vx: 1000,
+    vy: 0,
+    fromPlayer: true,
+    damage: 40,
+    color: '#FFD54F',
+    radius: 8,
+    lifeMs: 500,
+    kind: 'STANDARD',
+    pierceChance: 0.5,
+    piercesLeft: 2,
+    hitEnemyIds: [],
+  }];
+  const e1 = { ...sim.spawnSingleZombieForWave(1, PLAYER_SPAWN_X, PLAYER_SPAWN_Y, 0), id: 8001, x: PLAYER_SPAWN_X + 100, y: PLAYER_SPAWN_Y, hp: 100 };
+  const e2 = { ...sim.spawnSingleZombieForWave(1, PLAYER_SPAWN_X, PLAYER_SPAWN_Y, 0), id: 8002, x: PLAYER_SPAWN_X + 145, y: PLAYER_SPAWN_Y, hp: 100 };
+  sim.state.enemies = [e1, e2];
+  sim.step(20, now + 40);
+  sim.step(20, now + 60);
+  sim.step(20, now + 80);
+  assert.ok(sim.state.enemies.find((e) => e.id === 8001).hp < 100 && sim.state.enemies.find((e) => e.id === 8002).hp < 100, 'Piercing bullet must hit both enemies in a line');
+});
+
+test('Kamikaze zombie is faster and explodes on death damaging nearby enemies; no weapon drops spawn', () => {
+  assert.ok(ENEMY_KINDS.KAMIKAZE_ZOMBIE.speed > ENEMY_KINDS.ZOMBIE_SOLDIER.speed);
+  const sfx = [];
+  const sim = new GameSimulation({ onPlaySfx: (e) => sfx.push(e) });
+  sim.startMission();
+
+  // Verify _maybeSpawnDrop never creates weapon pickups
+  for (let i = 0; i < 120; i++) {
+    sim._maybeSpawnDrop(
+      { kind: 'ZOMBIE_SOLDIER', x: PLAYER_SPAWN_X + 100, y: PLAYER_SPAWN_Y },
+      new Set(),
+      0.25,
+      20,
+      sim.state.pickups
+    );
+  }
+  for (const p of sim.state.pickups) {
+    assert.ok(p.kind === 'MEDKIT' || p.kind === 'ELEMENT_CAPSULE', `Unexpected drop kind: ${p.kind}`);
+  }
+
+  // Kamikaze death explosion damages nearby zombie
+  const kami = { ...sim.spawnSingleZombieForWave(1, PLAYER_SPAWN_X, PLAYER_SPAWN_Y, 0), id: 8100, kind: 'KAMIKAZE_ZOMBIE', x: 2000, y: 1200, hp: 10 };
+  const buddy = { ...sim.spawnSingleZombieForWave(1, PLAYER_SPAWN_X, PLAYER_SPAWN_Y, 0), id: 8101, kind: 'ZOMBIE_SOLDIER', x: 2040, y: 1200, hp: 100 };
+  sim.state.enemies = [kami, buddy];
+  sim.state.projectiles = [{
+    id: 9500,
+    x: 1995,
+    y: 1200,
+    vx: 600,
+    vy: 0,
+    fromPlayer: true,
+    damage: 30,
+    color: '#FFD54F',
+    radius: 8,
+    lifeMs: 400,
+    kind: 'STANDARD',
+  }];
+  sim.step(20, 3000);
+  assert.ok(sfx.includes('KAMIKAZE_BOOM'));
+  const survivingBuddy = sim.state.enemies.find((e) => e.id === 8101);
+  assert.ok(survivingBuddy && survivingBuddy.hp < 100, 'Kamikaze blast on death must damage nearby zombies');
+});
+
+test('Enemy factions progress Zombie -> Alien -> Vampire, and Profe Fer lethal hearts kill unshielded player once or break shield', () => {
+  assert.equal(factionForBossCount(0), 'ZOMBIE');
+  assert.equal(factionForBossCount(1), 'ALIEN');
+  assert.equal(factionForBossCount(2), 'ALIEN');
+  assert.equal(factionForBossCount(3), 'VAMPIRE');
+  assert.equal(bossForWave(10), 'DALTON');
+  assert.equal(bossForWave(20), 'SCHRODINGER');
+  assert.equal(bossForWave(30), 'BOHR');
+  assert.equal(bossForWave(40), 'PROFE_FER');
+  assert.equal(BOSS_KINDS.PROFE_FER.displayName, 'Profe Fer');
+
+  // Unshielded player hit by 1 LETHAL_HEART -> immediate GAME_OVER
+  const sim1 = new GameSimulation();
+  sim1.startMission();
+  sim1.state.enemies = [];
+  sim1.state.player.hp = 200;
+  sim1.state.player.shield = 0;
+  sim1.state.projectiles.push({
+    id: 9600,
+    x: sim1.state.player.x,
+    y: sim1.state.player.y,
+    vx: 0,
+    vy: 0,
+    fromPlayer: false,
+    damage: 9999,
+    color: '#FF4F9A',
+    radius: 14,
+    lifeMs: 500,
+    kind: 'LETHAL_HEART',
+  });
+  sim1.step(20, 4000);
+  assert.equal(sim1.state.phase, 'GAME_OVER');
+  assert.equal(sim1.state.player.hp, 0);
+
+  // Shielded player hit by 1 LETHAL_HEART -> shield breaks & saves player once
+  const sim2 = new GameSimulation();
+  sim2.startMission();
+  sim2.state.enemies = [];
+  sim2.state.player.hp = 100;
+  sim2.state.player.shield = 25;
+  sim2.state.projectiles.push({
+    id: 9601,
+    x: sim2.state.player.x,
+    y: sim2.state.player.y,
+    vx: 0,
+    vy: 0,
+    fromPlayer: false,
+    damage: 9999,
+    color: '#FF4F9A',
+    radius: 14,
+    lifeMs: 500,
+    kind: 'LETHAL_HEART',
+  });
+  sim2.step(20, 4020);
+  assert.equal(sim2.state.phase, 'PLAYING');
+  assert.equal(sim2.state.player.shield, 0);
+  assert.equal(sim2.state.player.hp, 100);
+});
+
+test('Auto-fire setting shoots automatically without holding fire button on PC and Mobile', () => {
+  const sim = new GameSimulation({
+    initialSettings: { controlMode: 'PC', pcManualFire: false, mobileManualFire: false },
+  });
+  sim.startMission();
+  sim.state.enemies = [{
+    ...sim.spawnSingleZombieForWave(1, PLAYER_SPAWN_X, PLAYER_SPAWN_Y, 0),
+    x: PLAYER_SPAWN_X + 200,
+    y: PLAYER_SPAWN_Y,
+  }];
+  sim.step(20, 5000);
+  assert.ok(sim.state.projectiles.some((p) => p.fromPlayer), 'PC auto-fire should shoot without holding click');
+
+  sim.settings.controlMode = 'CELULAR';
+  sim.state.projectiles = [];
+  sim.step(250, 5300);
+  assert.ok(sim.state.projectiles.some((p) => p.fromPlayer), 'Mobile auto-fire should shoot without touching FIRE button');
+});
+
+test('6th Laboratory (LAB ZETA - NOMENCLATURE) defines systematic, stock, and traditional names', () => {
+  const zeta = LAB_DEFINITIONS.find((l) => l.type === 'NOMENCLATURE');
+  assert.ok(zeta);
+  assert.equal(zeta.code, 'LAB ZETA');
+  assert.equal(LAB_DEFINITIONS.length, 6);
+  assert.ok(NOMENCLATURE_COMPOUNDS.length >= 20);
+  for (const c of NOMENCLATURE_COMPOUNDS) {
+    assert.ok(c.formula && c.systematic && c.stock && c.traditional, `Incomplete nomenclature entry ${c.formula}`);
+  }
+});
+
 

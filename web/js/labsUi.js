@@ -15,6 +15,8 @@ import {
 import {
   CHALLENGE_BANK,
   LABS_BY_TYPE,
+  NOMENCLATURE_COMPOUNDS,
+  NOMENCLATURE_FAMILIES,
   SYNTHESIS_RECIPES,
   bossTierDescription,
   maxAtomicNumberForBossTier,
@@ -54,6 +56,10 @@ export class LabModalController {
 
     this.vaultCategory = null;
     this.vaultOnlyCollected = false;
+
+    this.nomSearch = '';
+    this.nomFamily = null;
+    this.nomOnlyOwned = false;
   }
 
   render(labType, simState) {
@@ -82,6 +88,8 @@ export class LabModalController {
       bodyHtml = this._renderChallenge();
     } else if (labType === 'ELEMENT_VAULT') {
       bodyHtml = this._renderVault(collected, bossCount, maxZ);
+    } else if (labType === 'NOMENCLATURE') {
+      bodyHtml = this._renderNomenclature(collected);
     }
 
     this.container.innerHTML = `
@@ -456,8 +464,8 @@ export class LabModalController {
     if (this.chalCompleted) {
       return `
         <div class="lab-card" style="border-color:#FF5722">
-          <div class="amber-text" style="font-size:1.5rem">🏆 ¡ARSENAL QUÍMICO DESBLOQUEADO!</div>
-          <p class="muted-copy">Completaste los retos con ${this.chalCorrectCount}/${CHALLENGE_BANK.length} aciertos. Tu soldado recibió armamento mejorado, escudo y salud en el campo de batalla.</p>
+          <div class="amber-text" style="font-size:1.5rem">🏆 ¡BOTÍN QUÍMICO DESBLOQUEADO!</div>
+          <p class="muted-copy">Completaste los retos con ${this.chalCorrectCount}/${CHALLENGE_BANK.length} aciertos. Tu personaje recibió cargas de mejora acumuladas, escudo y salud en el campo de batalla.</p>
           <button type="button" class="btn-emerald" data-action="close-lab">VOLVER AL COMBATE</button>
         </div>
       `;
@@ -476,7 +484,7 @@ export class LabModalController {
       const won = this.chalSelectedOption === q.correctIndex;
       feedbackHtml = `
         <div class="lab-card ${won ? 'success-card' : 'warn-card'}">
-          <strong class="${won ? 'emerald-text' : 'amber-text'}">${won ? '¡CORRECTO! Arma mejorada +400 PTS' : 'REVISIÓN QUÍMICA:'}</strong>
+          <strong class="${won ? 'emerald-text' : 'amber-text'}">${won ? '¡CORRECTO! +400 PTS, Escudo y Salud' : 'REVISIÓN QUÍMICA:'}</strong>
           <p class="muted-copy">${esc(q.explanation)}</p>
         </div>
         <button type="button" class="btn-amber" id="chal-next-btn">${this.chalIndex < CHALLENGE_BANK.length - 1 ? 'SIGUIENTE RETO' : 'FINALIZAR DESAFÍO'}</button>
@@ -586,6 +594,101 @@ export class LabModalController {
       </div>
       <div class="chip-scroll">${chips}</div>
       ${sections || '<div class="lab-card muted-copy">Aún no has recolectado cápsulas elementales. Derrota zombies en la selva.</div>'}
+    `;
+  }
+
+  _renderNomenclature(collected) {
+    const q = this.nomSearch.trim().toLowerCase();
+    const famMap = Object.fromEntries(NOMENCLATURE_FAMILIES.map((f) => [f.id, f]));
+
+    const filtered = NOMENCLATURE_COMPOUNDS.filter((c) => {
+      if (this.nomFamily && c.family !== this.nomFamily) return false;
+      const req = extractElementsFromFormula(c.formula);
+      const ownedAll = req.size > 0 && [...req].every((s) => collected.has(s));
+      if (this.nomOnlyOwned && !ownedAll) return false;
+      if (!q) return true;
+      return (
+        c.formula.toLowerCase().includes(q) ||
+        c.systematic.toLowerCase().includes(q) ||
+        c.stock.toLowerCase().includes(q) ||
+        c.traditional.toLowerCase().includes(q)
+      );
+    });
+
+    const familyChips = [
+      `<button type="button" class="chip ${!this.nomFamily ? 'chip-active' : ''}" data-nom-fam="">Todas (${NOMENCLATURE_COMPOUNDS.length})</button>`,
+      ...NOMENCLATURE_FAMILIES.map((f) => {
+        const count = NOMENCLATURE_COMPOUNDS.filter((c) => c.family === f.id).length;
+        const active = this.nomFamily === f.id;
+        return `
+          <button type="button" class="chip ${active ? 'chip-active' : ''}" data-nom-fam="${f.id}" style="${active ? `background:${f.color};color:#0E1310;border-color:${f.color}` : ''}">
+            <span class="dot" style="background:${f.color}"></span>${esc(f.label)} (${count})
+          </button>
+        `;
+      }),
+    ].join('');
+
+    const cardsHtml = filtered.map((c) => {
+      const fam = famMap[c.family] || { label: c.family, color: '#FF4F9A' };
+      const req = extractElementsFromFormula(c.formula);
+      const ownedAll = req.size > 0 && [...req].every((s) => collected.has(s));
+      const missingSyms = [...req].filter((s) => !collected.has(s));
+
+      return `
+        <div class="nom-card ${ownedAll ? 'owned' : ''}" style="border-color:${ownedAll ? fam.color : 'var(--border)'}">
+          <div class="row-between">
+            <div class="row-gap">
+              <strong class="nom-formula" style="color:${fam.color}">${esc(formatFormulaWithSubscripts(c.formula))}</strong>
+              <span class="nom-fam-pill" style="border-color:${fam.color};color:${fam.color}">${esc(fam.label)}</span>
+            </div>
+            <span class="small-label ${ownedAll ? 'emerald-text' : 'muted-label'}">
+              ${ownedAll ? '✓ Elementos en inventario' : `Faltan: ${esc(missingSyms.join(', '))}`}
+            </span>
+          </div>
+          <div class="small-label amber-text">Estados de oxidación: ${esc(c.oxidationNote)}</div>
+          <div class="nom-systems-grid">
+            <div class="nom-sys-box sys">
+              <span class="nom-sys-label">SISTEMÁTICA (IUPAC)</span>
+              <strong>${esc(c.systematic)}</strong>
+            </div>
+            <div class="nom-sys-box stock">
+              <span class="nom-sys-label">STOCK (ROMANOS)</span>
+              <strong>${esc(c.stock)}</strong>
+            </div>
+            <div class="nom-sys-box trad">
+              <span class="nom-sys-label">TRADICIONAL (OSO / ICO)</span>
+              <strong>${esc(c.traditional)}</strong>
+            </div>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    return `
+      <div class="lab-card" style="border-color:#FF4F9A">
+        <div class="row-between">
+          <div>
+            <strong style="color:#FF4F9A">📘 NOMENCLATURA INORGÁNICA Y MEZCLAS (${filtered.length}/${NOMENCLATURE_COMPOUNDS.length})</strong>
+            <div class="muted-copy">Compara los 3 sistemas oficiales de nomenclatura química organizados por función.</div>
+          </div>
+          <button type="button" class="chip ${this.nomOnlyOwned ? 'chip-active' : ''}" id="nom-owned-toggle">
+            ${this.nomOnlyOwned ? '✓ Con mis elementos' : 'Ver todos'}
+          </button>
+        </div>
+        <div class="nom-legend-row">
+          <span class="nom-legend-pill sys"><strong>Sistemática:</strong> Prefijos griegos (mono-, di-, tri-...)</span>
+          <span class="nom-legend-pill stock"><strong>Stock:</strong> Valencia en números romanos (I, II, III...)</span>
+          <span class="nom-legend-pill trad"><strong>Tradicional:</strong> Prefijos/sufijos hipo-oso, -oso, -ico, per-ico</span>
+        </div>
+      </div>
+      <div class="search-row">
+        <input id="nom-search-input" class="tactical-input" type="search" value="${esc(this.nomSearch)}" placeholder="Buscar fórmula o nombre (ej: Fe2O3, férrico, sulfúrico, NaOH)..." autocomplete="off" />
+        ${this.nomSearch ? '<button type="button" class="btn-outline small" id="nom-clear-search">Limpiar</button>' : ''}
+      </div>
+      <div class="chip-scroll">${familyChips}</div>
+      <div class="nom-grid">
+        ${cardsHtml || '<div class="lab-card muted-copy">No se encontraron compuestos con ese filtro.</div>'}
+      </div>
     `;
   }
 
@@ -716,6 +819,30 @@ export class LabModalController {
         btn.addEventListener('click', () => {
           const cat = btn.getAttribute('data-vault-cat') || null;
           this.vaultCategory = this.vaultCategory === cat ? null : cat;
+          this.render(labType, simState);
+        });
+      });
+    } else if (labType === 'NOMENCLATURE') {
+      const search = this.container.querySelector('#nom-search-input');
+      search?.addEventListener('input', (e) => {
+        this.nomSearch = e.target.value;
+        this.render(labType, simState);
+        const again = this.container.querySelector('#nom-search-input');
+        again?.focus();
+        again?.setSelectionRange(this.nomSearch.length, this.nomSearch.length);
+      });
+      this.container.querySelector('#nom-clear-search')?.addEventListener('click', () => {
+        this.nomSearch = '';
+        this.render(labType, simState);
+      });
+      this.container.querySelector('#nom-owned-toggle')?.addEventListener('click', () => {
+        this.nomOnlyOwned = !this.nomOnlyOwned;
+        this.render(labType, simState);
+      });
+      this.container.querySelectorAll('[data-nom-fam]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const fam = btn.getAttribute('data-nom-fam') || null;
+          this.nomFamily = this.nomFamily === fam ? null : fam;
           this.render(labType, simState);
         });
       });
