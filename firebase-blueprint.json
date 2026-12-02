@@ -1,0 +1,113 @@
+{
+  "entities": {
+    "ZombieRecord": {
+      "title": "ZombieRecord",
+      "description": "Registro heredado por usuario de partida.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "playerName": { "type": "string" },
+        "zombiesKilled": { "type": "integer" },
+        "waveReached": { "type": "integer" },
+        "score": { "type": "integer" },
+        "elementsUnlocked": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "playerName",
+        "zombiesKilled",
+        "waveReached",
+        "score",
+        "elementsUnlocked",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "GlobalRankEntry": {
+      "title": "GlobalRankEntry",
+      "description": "Entrada única por jugador en el ranking global en tiempo real (sin eliminación ni edición manual de puntaje; solo cambio de nombre).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "playerName": { "type": "string" },
+        "zombiesKilled": { "type": "integer" },
+        "waveReached": { "type": "integer" },
+        "score": { "type": "integer" },
+        "elementsUnlocked": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "playerName",
+        "zombiesKilled",
+        "waveReached",
+        "score",
+        "elementsUnlocked",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PlayerProgress": {
+      "title": "PlayerProgress",
+      "description": "Progreso automático en la nube del usuario autenticado (oleada, jefes vencidos, personajes desbloqueados, elementos recolectados y mejoras).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "collectedElements": { "type": "array", "items": { "type": "string" } },
+        "currentWave": { "type": "integer" },
+        "bossesDefeatedCount": { "type": "integer" },
+        "lastClearedBossWave": { "type": "integer" },
+        "score": { "type": "integer" },
+        "enemiesDefeated": { "type": "integer" },
+        "upgradeTier": { "type": "integer" },
+        "nextUpgradeKillsTarget": { "type": "integer" },
+        "speedMultiplier": { "type": "number" },
+        "damageMultiplier": { "type": "number" },
+        "fireRateMultiplier": { "type": "number" },
+        "luckBonus": { "type": "number" },
+        "bonusMaxHp": { "type": "integer" },
+        "shield": { "type": "integer" },
+        "acquiredUpgrades": { "type": "array", "items": { "type": "string" } },
+        "unlockedBossHeroes": { "type": "array", "items": { "type": "string" } },
+        "activeHero": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "collectedElements",
+        "currentWave",
+        "bossesDefeatedCount",
+        "lastClearedBossWave",
+        "score",
+        "enemiesDefeated",
+        "upgradeTier",
+        "nextUpgradeKillsTarget",
+        "speedMultiplier",
+        "damageMultiplier",
+        "fireRateMultiplier",
+        "luckBonus",
+        "bonusMaxHp",
+        "shield",
+        "acquiredUpgrades",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/ranking/{playerId}": {
+      "schema": { "$ref": "#/entities/GlobalRankEntry" },
+      "description": "Ranking global compartido en tiempo real con un único documento por jugador (playerId == userId)."
+    },
+    "/users/{userId}/zombie_records/{recordId}": {
+      "schema": { "$ref": "#/entities/ZombieRecord" },
+      "description": "Colección heredada de registros por usuario."
+    },
+    "/users/{userId}/progress/{progressId}": {
+      "schema": { "$ref": "#/entities/PlayerProgress" },
+      "description": "Estado guardado automáticamente de la partida y colección del usuario."
+    }
+  }
+}

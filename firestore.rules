@@ -1,0 +1,201 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidZombieRecord(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.playerName is string &&
+             data.playerName.size() >= 1 &&
+             data.playerName.size() <= 40 &&
+             data.zombiesKilled is int &&
+             data.zombiesKilled >= 0 &&
+             data.zombiesKilled <= 1000000 &&
+             data.waveReached is int &&
+             data.waveReached >= 1 &&
+             data.waveReached <= 10000 &&
+             data.score is int &&
+             data.score >= 0 &&
+             data.score <= 100000000 &&
+             data.elementsUnlocked is int &&
+             data.elementsUnlocked >= 0 &&
+             data.elementsUnlocked <= 118 &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    function isValidGlobalRankEntry(data, playerId) {
+      return data.keys().hasAll([
+               'userId', 'playerName', 'zombiesKilled',
+               'waveReached', 'score', 'elementsUnlocked',
+               'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'userId', 'playerName', 'zombiesKilled',
+               'waveReached', 'score', 'elementsUnlocked',
+               'createdAt', 'updatedAt'
+             ]) &&
+             isValidZombieRecord(data, playerId);
+    }
+
+    function isValidPlayerProgress(data, userId) {
+      return data.keys().hasAll([
+               'userId', 'collectedElements', 'currentWave',
+               'bossesDefeatedCount', 'lastClearedBossWave', 'score',
+               'enemiesDefeated', 'upgradeTier', 'nextUpgradeKillsTarget',
+               'speedMultiplier', 'damageMultiplier', 'fireRateMultiplier',
+               'luckBonus', 'bonusMaxHp', 'shield', 'acquiredUpgrades', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'userId', 'collectedElements', 'currentWave',
+               'bossesDefeatedCount', 'lastClearedBossWave', 'score',
+               'enemiesDefeated', 'upgradeTier', 'nextUpgradeKillsTarget',
+               'speedMultiplier', 'damageMultiplier', 'fireRateMultiplier',
+               'luckBonus', 'bonusMaxHp', 'shield', 'acquiredUpgrades',
+               'unlockedBossHeroes', 'activeHero', 'updatedAt'
+             ]) &&
+             data.userId is string &&
+             data.userId == userId &&
+             data.collectedElements is list &&
+             data.collectedElements.size() <= 118 &&
+             data.currentWave is int &&
+             data.currentWave >= 1 &&
+             data.currentWave <= 10000 &&
+             data.bossesDefeatedCount is int &&
+             data.bossesDefeatedCount >= 0 &&
+             data.bossesDefeatedCount <= 1000 &&
+             data.lastClearedBossWave is int &&
+             data.lastClearedBossWave >= 0 &&
+             data.lastClearedBossWave <= 10000 &&
+             data.score is int &&
+             data.score >= 0 &&
+             data.score <= 100000000 &&
+             data.enemiesDefeated is int &&
+             data.enemiesDefeated >= 0 &&
+             data.enemiesDefeated <= 1000000 &&
+             data.upgradeTier is int &&
+             data.upgradeTier >= 0 &&
+             data.upgradeTier <= 500 &&
+             data.nextUpgradeKillsTarget is int &&
+             data.nextUpgradeKillsTarget >= 1 &&
+             data.nextUpgradeKillsTarget <= 1000000 &&
+             data.speedMultiplier is number &&
+             data.speedMultiplier >= 1.0 &&
+             data.speedMultiplier <= 2.5 &&
+             data.damageMultiplier is number &&
+             data.damageMultiplier >= 1.0 &&
+             data.damageMultiplier <= 3.0 &&
+             data.fireRateMultiplier is number &&
+             data.fireRateMultiplier >= 1.0 &&
+             data.fireRateMultiplier <= 2.5 &&
+             data.luckBonus is number &&
+             data.luckBonus >= 0.0 &&
+             data.luckBonus <= 0.65 &&
+             data.bonusMaxHp is int &&
+             data.bonusMaxHp >= 0 &&
+             data.bonusMaxHp <= 500 &&
+             data.shield is int &&
+             data.shield >= 0 &&
+             data.shield <= 100 &&
+             data.acquiredUpgrades is list &&
+             data.acquiredUpgrades.size() <= 200 &&
+             (!('unlockedBossHeroes' in data) || (data.unlockedBossHeroes is list && data.unlockedBossHeroes.size() <= 10)) &&
+             (!('activeHero' in data) || (data.activeHero is string && data.activeHero.size() >= 1 && data.activeHero.size() <= 32)) &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    // Shared real-time ranking: one entry per authenticated player, readable by all players,
+    // no deletion allowed, playerName can be renamed, and zombiesKilled cannot decrease.
+    match /ranking/{playerId} {
+      allow get: if isSignedIn() && isValidId(playerId);
+      allow list: if isSignedIn() &&
+                     resource.data.zombiesKilled >= 0;
+
+      allow create: if isOwner(playerId) &&
+                       isValidId(playerId) &&
+                       isValidGlobalRankEntry(incoming(), playerId);
+
+      allow update: if isOwner(playerId) &&
+                       isValidId(playerId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().zombiesKilled >= existing().zombiesKilled &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'playerName', 'zombiesKilled', 'waveReached',
+                         'score', 'elementsUnlocked', 'updatedAt'
+                       ]) &&
+                       isValidGlobalRankEntry(incoming(), playerId);
+
+      allow delete: if false;
+    }
+
+    match /users/{userId}/zombie_records/{recordId} {
+      allow get: if isOwner(userId) && isValidId(recordId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(recordId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'playerName', 'zombiesKilled',
+                         'waveReached', 'score', 'elementsUnlocked',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'playerName', 'zombiesKilled',
+                         'waveReached', 'score', 'elementsUnlocked',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidZombieRecord(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(recordId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().zombiesKilled == existing().zombiesKilled &&
+                       incoming().waveReached == existing().waveReached &&
+                       incoming().score == existing().score &&
+                       incoming().elementsUnlocked == existing().elementsUnlocked &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['playerName', 'updatedAt']) &&
+                       isValidZombieRecord(incoming(), userId);
+
+      allow delete: if isOwner(userId) && isValidId(recordId);
+    }
+
+    match /users/{userId}/progress/{progressId} {
+      allow get: if isOwner(userId) && progressId == 'current';
+      allow list: if false;
+      allow create, update: if isOwner(userId) &&
+                               progressId == 'current' &&
+                               isValidPlayerProgress(incoming(), userId);
+      allow delete: if isOwner(userId) && progressId == 'current';
+    }
+  }
+}

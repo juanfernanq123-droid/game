@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">MetalChem</string>
+    <string name="mission_subtitle">OPERACIÓN: TABLA PERIÓDICA</string>
+    <string name="btn_start_mission">INICIAR MISIÓN</string>
+    <string name="btn_shoot">DISPARAR</string>
+    <string name="btn_interact">ENTRAR [E]</string>
+    <string name="hud_hp">SALUD</string>
+    <string name="hud_score">PUNTOS</string>
+    <string name="hud_labs">LABS</string>
+</resources>

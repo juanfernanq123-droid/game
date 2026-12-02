@@ -1,0 +1,6 @@
+{
+  "name": "MetalChem",
+  "description": "Juego táctico arcade estilo Metal Slug con mapa explorable, combate, tabla periódica interactiva de 118 elementos y balanceador automático de ecuaciones químicas.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
