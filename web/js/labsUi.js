@@ -1,0 +1,724 @@
+import {
+  ALL_ELEMENTS,
+  ELEMENTS_BY_GRID,
+  ELEMENTS_BY_Z,
+  ELEMENT_CATEGORY_LIST,
+} from './elements.js';
+import {
+  PRESET_EQUATIONS,
+  balanceEquation,
+  calculateMolarMass,
+  extractElementsFromEquation,
+  extractElementsFromFormula,
+  formatFormulaWithSubscripts,
+} from './chemistry.js';
+import {
+  CHALLENGE_BANK,
+  LABS_BY_TYPE,
+  SYNTHESIS_RECIPES,
+  bossTierDescription,
+  maxAtomicNumberForBossTier,
+} from './constants.js';
+
+function esc(str) {
+  return String(str ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
+export class LabModalController {
+  constructor(containerEl, { onRewardWeapon, onClose }) {
+    this.container = containerEl;
+    this.onRewardWeapon = onRewardWeapon;
+    this.onClose = onClose;
+
+    // Isolated per-lab UI state
+    this.ptSearch = '';
+    this.ptCategory = null;
+    this.ptSelectedZ = 1;
+
+    this.balInput = 'H2 + O2 -> H2O';
+    this.balOutcome = null;
+    this.balMissing = [];
+
+    this.molInput = 'H2O';
+    this.completedMixtures = new Set();
+
+    this.chalIndex = 0;
+    this.chalSelectedOption = null;
+    this.chalCorrectCount = 0;
+    this.chalCompleted = false;
+
+    this.vaultCategory = null;
+    this.vaultOnlyCollected = false;
+  }
+
+  render(labType, simState) {
+    if (!labType) {
+      this.container.innerHTML = '';
+      return;
+    }
+
+    const labDef = LABS_BY_TYPE[labType];
+    const collected = simState.collectedElements;
+    const bossCount = simState.bossesDefeatedCount;
+    const maxZ = maxAtomicNumberForBossTier(bossCount);
+
+    let bodyHtml = '';
+    if (labType === 'PERIODIC_TABLE') {
+      if (!collected.has(ELEMENTS_BY_Z.get(this.ptSelectedZ)?.symbol)) {
+        const firstOwned = ALL_ELEMENTS.find((e) => collected.has(e.symbol));
+        if (firstOwned) this.ptSelectedZ = firstOwned.atomicNumber;
+      }
+      bodyHtml = this._renderPeriodicTable(collected, bossCount, maxZ);
+    } else if (labType === 'BALANCER') {
+      bodyHtml = this._renderBalancer(collected);
+    } else if (labType === 'REACTIONS_MOLAR') {
+      bodyHtml = this._renderMolarReactions(collected);
+    } else if (labType === 'CHEM_CHALLENGE') {
+      bodyHtml = this._renderChallenge();
+    } else if (labType === 'ELEMENT_VAULT') {
+      bodyHtml = this._renderVault(collected, bossCount, maxZ);
+    }
+
+    this.container.innerHTML = `
+      <div class="lab-shell" style="border-color: ${labDef.accentColor}">
+        <div class="lab-topbar">
+          <div class="lab-topbar-title">
+            <span class="lab-badge" style="color: ${labDef.accentColor}; border-color: ${labDef.accentColor}">${esc(labDef.code)}</span>
+            <div>
+              <div class="lab-title">${esc(labDef.title)}</div>
+              <div class="lab-subtitle">${esc(labDef.subtitle)}</div>
+            </div>
+          </div>
+          <button type="button" class="btn-outline" data-action="close-lab">SALIR AL COMBATE</button>
+        </div>
+        <div class="lab-scroll">
+          ${bodyHtml}
+        </div>
+      </div>
+    `;
+
+    this._bindEvents(labType, simState);
+  }
+
+  _renderPeriodicTable(collected, bossCount, maxZ) {
+    const q = this.ptSearch.trim().toLowerCase();
+    const matching = new Set();
+    for (const el of ALL_ELEMENTS) {
+      const catOk = !this.ptCategory || el.category.id === this.ptCategory;
+      const owned = collected.has(el.symbol);
+      const qOk = !q
+        ? true
+        : owned
+          ? el.symbol.toLowerCase().includes(q) || el.nameEs.toLowerCase().includes(q) || String(el.atomicNumber) === q
+          : String(el.atomicNumber) === q;
+      if (catOk && qOk) matching.add(el.atomicNumber);
+    }
+
+    const pct = Math.min(100, Math.round((collected.size / 118) * 100));
+    const chips = [
+      `<button type="button" class="chip ${!this.ptCategory ? 'chip-active' : ''}" data-pt-cat="">Todos (118)</button>`,
+      ...ELEMENT_CATEGORY_LIST.map((cat) => `
+        <button type="button" class="chip ${this.ptCategory === cat.id ? 'chip-active' : ''}" data-pt-cat="${cat.id}" style="${this.ptCategory === cat.id ? `background:${cat.color};color:#0E1310;border-color:${cat.color}` : ''}">
+          <span class="dot" style="background:${cat.color}"></span>${esc(cat.labelEs)}
+        </button>
+      `),
+    ].join('');
+
+    let gridRows = '';
+    for (let row = 1; row <= 10; row++) {
+      if (row === 8) {
+        gridRows += '<div class="pt-gap-row"></div>';
+        continue;
+      }
+      let cells = '';
+      for (let col = 1; col <= 18; col++) {
+        const el = ELEMENTS_BY_GRID.get(`${row},${col}`);
+        if (!el) {
+          let marker = '';
+          if (row === 6 && col === 3) marker = '57-71';
+          if (row === 7 && col === 3) marker = '89-103';
+          cells += `<div class="pt-empty">${marker}</div>`;
+        } else {
+          const isMatch = matching.has(el.atomicNumber);
+          const isSelected = this.ptSelectedZ === el.atomicNumber;
+          const isCollected = collected.has(el.symbol);
+          const isBossGated = el.atomicNumber > maxZ;
+          const alpha = !isMatch ? 0.16 : !isCollected && isBossGated ? 0.24 : !isCollected ? 0.42 : 1;
+          const style = isSelected && isCollected
+            ? `background:${el.category.color};color:#0E1310;border-color:#F0F6F2;opacity:${alpha}`
+            : isCollected
+              ? `border-color:${el.category.color};opacity:${alpha}`
+              : `opacity:${alpha}`;
+          cells += `
+            <button type="button" class="pt-tile ${isSelected ? 'selected' : ''} ${isCollected ? 'owned' : 'locked'}" data-pt-z="${el.atomicNumber}" style="${style}">
+              <span class="pt-z">${el.atomicNumber}</span>
+              <span class="pt-lock">${isCollected ? '★' : '🔒'}</span>
+              <span class="pt-sym">${isCollected ? esc(el.symbol) : '—'}</span>
+              <span class="pt-name">${isCollected ? esc(el.nameEs) : isBossGated ? 'Jefe' : 'Apagado'}</span>
+            </button>
+          `;
+        }
+      }
+      gridRows += `<div class="pt-row">${cells}</div>`;
+    }
+
+    const sel = ELEMENTS_BY_Z.get(this.ptSelectedZ) || ALL_ELEMENTS[0];
+    const selCollected = collected.has(sel.symbol);
+    const selBossGated = sel.atomicNumber > maxZ;
+
+    let inspectorHtml = '';
+    if (!selCollected) {
+      const hint =
+        sel.atomicNumber <= 20 ? 'Disponible en tu nivel actual — derrota zombies en la selva para obtener esta cápsula.' :
+        sel.atomicNumber <= 54 ? 'Bloqueado por nivel: derrota al Jefe Dalton (Oleada 10) para habilitar este rango atómico.' :
+        sel.atomicNumber <= 86 ? 'Bloqueado por nivel: derrota al Jefe Schrödinger (Oleada 20) para habilitar este rango.' :
+        'Bloqueado por nivel: derrota al Jefe Bohr (Oleada 30) para habilitar los elementos finales.';
+      inspectorHtml = `
+        <div class="lab-card locked-inspector">
+          <div class="lock-box ${selBossGated ? 'crimson' : ''}">🔒</div>
+          <div>
+            <div class="inspector-locked-title" style="color:${selBossGated ? '#FF3D57' : '#72897B'}">Z = ${sel.atomicNumber} — FICHA BLOQUEADA</div>
+            <p class="muted-copy">${esc(hint)}</p>
+          </div>
+        </div>
+      `;
+    } else {
+      inspectorHtml = `
+        <div class="lab-card" style="border-color:${sel.category.color}">
+          <div class="inspector-top">
+            ${this._renderBohrSvg(sel)}
+            <div class="inspector-meta">
+              <div class="inspector-head">
+                <span style="color:${sel.category.color};font-weight:800">#${sel.atomicNumber}</span>
+                <strong class="inspector-sym">${esc(sel.symbol)}</strong>
+                <span class="inspector-name">${esc(sel.nameEs)}</span>
+              </div>
+              <div class="amber-line">${esc(sel.category.labelEs)} • ${esc(sel.state25C)} • Grupo ${sel.group}, Período ${sel.period}</div>
+              <div class="emerald-line">p⁺ ${sel.protons} &nbsp;•&nbsp; e⁻ ${sel.electrons} &nbsp;•&nbsp; n⁰ ${sel.neutrons}</div>
+            </div>
+          </div>
+          <div class="stat-grid">
+            <div class="stat-pill"><span>Valencias</span><strong>${esc(sel.valences)}</strong></div>
+            <div class="stat-pill"><span>Est. de oxidación</span><strong>${esc(sel.oxidationStates)}</strong></div>
+            <div class="stat-pill"><span>Masa atómica</span><strong>${sel.atomicMass} u</strong></div>
+            <div class="stat-pill"><span>Config. electrónica</span><strong>${esc(sel.electronConfig)}</strong></div>
+            <div class="stat-pill"><span>Electronegatividad</span><strong>${sel.electronegativity ?? 'N/D'}</strong></div>
+          </div>
+          <p class="muted-copy">${esc(sel.summaryEs)}</p>
+        </div>
+      `;
+    }
+
+    return `
+      <div class="lab-card">
+        <div class="row-between">
+          <strong class="emerald-text">CAPTURADOS: ${collected.size}/118</strong>
+          <span class="amber-text small-label">${esc(bossTierDescription(bossCount))}</span>
+        </div>
+        <div class="progress-bar"><div class="progress-fill" style="width:${pct}%"></div></div>
+      </div>
+      <div class="search-row">
+        <input id="pt-search-input" class="tactical-input" type="search" value="${esc(this.ptSearch)}" placeholder="Buscar elementos conseguidos (nombre, símbolo o Z)..." autocomplete="off" />
+        ${this.ptSearch ? '<button type="button" class="btn-outline small" id="pt-clear-search">Limpiar</button>' : ''}
+      </div>
+      <div class="chip-scroll">${chips}</div>
+      <div class="lab-card">
+        <div class="row-between">
+          <span class="cyan-text small-label">TABLA PERIÓDICA (18 GRUPOS × 7 PERÍODOS)</span>
+          <span class="muted-label">Desliza →</span>
+        </div>
+        <div class="pt-matrix-scroll">${gridRows}</div>
+      </div>
+      ${inspectorHtml}
+    `;
+  }
+
+  _renderBohrSvg(el) {
+    const e = el.electrons;
+    const s1 = Math.min(2, e);
+    const s2 = Math.min(8, Math.max(0, e - s1));
+    const s3 = Math.min(18, Math.max(0, e - s1 - s2));
+    const shells = [s1, s2, s3].filter((n) => n > 0);
+    const accent = el.category.color;
+    let rings = '';
+    shells.forEach((count, idx) => {
+      const r = 36 * ((idx + 1) / Math.max(1, shells.length));
+      const shown = Math.min(8, count);
+      const dur = idx % 2 === 0 ? '4s' : '3s';
+      const dir = idx % 2 === 0 ? '360' : '-360';
+      let dots = '';
+      for (let i = 0; i < shown; i++) {
+        const a = (i / shown) * Math.PI * 2;
+        const ex = 44 + Math.cos(a) * r;
+        const ey = 44 + Math.sin(a) * r;
+        dots += `<circle cx="${ex.toFixed(1)}" cy="${ey.toFixed(1)}" r="2.8" fill="#80DEEA" />`;
+      }
+      rings += `
+        <circle cx="44" cy="44" r="${r.toFixed(1)}" fill="none" stroke="${accent}" stroke-opacity="0.35" stroke-width="1.5" />
+        <g>
+          <animateTransform attributeName="transform" type="rotate" from="0 44 44" to="${dir} 44 44" dur="${dur}" repeatCount="indefinite" />
+          ${dots}
+        </g>
+      `;
+    });
+    return `
+      <svg class="bohr-svg" viewBox="0 0 88 88" width="84" height="84" style="border-color:${accent}">
+        <circle cx="44" cy="44" r="10" fill="${accent}" fill-opacity="0.28" />
+        <circle cx="44" cy="44" r="6.5" fill="${accent}" />
+        ${rings}
+      </svg>
+    `;
+  }
+
+  _renderBalancer(collected) {
+    const sorted = [...collected].sort();
+    const tokens = [' + ', ' -> ', '(', ')', '2', '3'];
+    if (collected.has('H') && collected.has('O')) tokens.push('H2O');
+    if (collected.has('O')) tokens.push('O2');
+    if (collected.has('H')) tokens.push('H2');
+    if (collected.has('C') && collected.has('O')) tokens.push('CO2');
+    if (collected.has('H') && collected.has('Cl')) tokens.push('HCl');
+    if (collected.has('Na') && collected.has('O') && collected.has('H')) tokens.push('NaOH');
+
+    if (this.balOutcome === null && collected.has('H') && collected.has('O') && this.balInput === 'H2 + O2 -> H2O') {
+      this.balOutcome = balanceEquation(this.balInput);
+    }
+
+    const presetsHtml = PRESET_EQUATIONS.map(([title, eq], idx) => {
+      const req = extractElementsFromEquation(eq);
+      const unlocked = req.size > 0 && [...req].every((s) => collected.has(s));
+      return `
+        <button type="button" class="chip ${unlocked ? 'chip-unlocked' : 'chip-locked'}" data-bal-preset="${idx}">
+          ${unlocked ? '' : '🔒 '}${esc(unlocked ? title : `${title} (Bloqueado)`)}
+        </button>
+      `;
+    }).join('');
+
+    let resultHtml = '';
+    if (this.balMissing.length > 0) {
+      resultHtml = `
+        <div class="lab-card error-card">
+          <strong class="crimson-text">🔒 REACCIÓN BLOQUEADA</strong>
+          <p class="muted-copy">No puedes balancear ecuaciones con elementos que aún no consigues en combate. Faltan ${this.balMissing.length} elemento(s).</p>
+        </div>
+      `;
+    } else if (this.balOutcome && !this.balOutcome.ok) {
+      resultHtml = `
+        <div class="lab-card error-card">
+          <strong class="crimson-text">⚠ AVISO</strong>
+          <p class="muted-copy">${esc(this.balOutcome.error)}</p>
+        </div>
+      `;
+    } else if (this.balOutcome?.ok) {
+      const res = this.balOutcome.result;
+      const eqTerms = (terms) =>
+        terms.map((t) => `${t.coefficient > 1 ? `<span class="amber-text">${t.coefficient}</span> ` : ''}${esc(t.formula)}`).join(' + ');
+      const checksRows = res.elementChecks.map((c) => `
+        <div class="check-row">
+          <span>${esc(c.symbol)} (${esc(c.elementName)})</span>
+          <span class="amber-text">${c.reactantCount}</span>
+          <span class="amber-text">${c.productCount}</span>
+          <span class="emerald-text">✓</span>
+        </div>
+      `).join('');
+
+      resultHtml = `
+        <div class="lab-card success-card">
+          <div class="row-between">
+            <strong class="emerald-text">✓ ECUACIÓN BALANCEADA</strong>
+            <span class="cyan-pill">${esc(res.reactionType)}</span>
+          </div>
+          <div class="equation-display">${eqTerms(res.reactants)} <span class="emerald-text">→</span> ${eqTerms(res.products)}</div>
+          <div class="small-label muted-label">VERIFICACIÓN POR ELEMENTO</div>
+          <div class="check-table">
+            <div class="check-row head"><span>Elemento</span><span>React.</span><span>Prod.</span><span>OK</span></div>
+            ${checksRows}
+          </div>
+          <div class="small-label muted-label">ANÁLISIS ESTEQUIMÉTRICO</div>
+          ${res.explanationSteps.map((s) => `<div class="muted-copy">${esc(s)}</div>`).join('')}
+        </div>
+      `;
+    }
+
+    return `
+      <div class="lab-card">
+        <div class="cyan-text small-label">ELEMENTOS DISPONIBLES PARA BALANCEO (${collected.size})</div>
+        <div class="${sorted.length ? 'emerald-text' : 'crimson-text'}">
+          ${sorted.length ? esc(sorted.join(' • ')) : 'Ninguno aún. Recoge cápsulas elementales derrotando zombies en la selva.'}
+        </div>
+      </div>
+      <div class="lab-card" style="border-color:#FFB300">
+        <div class="amber-text small-label">MOTOR DE BALANCEO AUTOMÁTICO (GAUSS-JORDAN)</div>
+        <div class="search-row">
+          <input id="bal-eq-input" class="tactical-input" type="text" value="${esc(this.balInput)}" placeholder="Ej: H2 + O2 -> H2O" autocomplete="off" />
+          <button type="button" class="btn-amber" id="bal-submit-btn">BALANCEAR</button>
+        </div>
+        <div class="chip-scroll">
+          ${tokens.map((tok) => `<button type="button" class="chip" data-bal-token="${esc(tok)}">${esc(tok.trim() || tok)}</button>`).join('')}
+        </div>
+      </div>
+      <div>
+        <div class="muted-label small-label">REACCIONES DE PRUEBA</div>
+        <div class="chip-scroll">${presetsHtml}</div>
+      </div>
+      ${resultHtml}
+    `;
+  }
+
+  _renderMolarReactions(collected) {
+    const sorted = [...collected].sort();
+    const samples = ['H2O', 'H2O2', 'H2SO4', 'C6H12O6', 'Ca(OH)2', 'Al2(SO4)3', 'NaCl', 'Fe2O3'];
+    const sampleChips = samples.map((f) => {
+      const req = extractElementsFromFormula(f);
+      const unlocked = req.size > 0 && [...req].every((s) => collected.has(s));
+      return `<button type="button" class="chip ${unlocked ? 'chip-unlocked' : 'chip-locked'}" data-mol-sample="${esc(f)}">${unlocked ? esc(formatFormulaWithSubscripts(f)) : '🔒 Bloqueado'}</button>`;
+    }).join('');
+
+    const used = extractElementsFromFormula(this.molInput);
+    const missing = [...used].filter((s) => !collected.has(s)).sort();
+    const canInspect = this.molInput.trim() && used.size > 0 && missing.length === 0;
+    const molar = canInspect ? calculateMolarMass(this.molInput) : null;
+
+    let molarHtml = '';
+    if (missing.length > 0) {
+      molarHtml = `<div class="lab-card error-card">🔒 No puedes ver la masa molar ni realizar análisis con elementos que aún no consigues en la selva.</div>`;
+    } else if (!molar) {
+      molarHtml = `<p class="muted-copy">Ingresa una fórmula válida usando tus elementos conseguidos (ej. H2O).</p>`;
+    } else {
+      molarHtml = `
+        <div class="equation-display row-between">
+          <div>
+            <strong style="font-size:1.25rem">${esc(molar.formula)}</strong>
+            <div class="muted-label small-label">Masa molar total</div>
+          </div>
+          <strong class="emerald-text" style="font-size:1.25rem">${molar.totalMolarMass.toFixed(3)} g/mol</strong>
+        </div>
+        ${molar.breakdown.map((b) => `
+          <div class="breakdown-row">
+            <div class="row-between">
+              <span>${esc(b.symbol)} (${esc(b.nameEs)}) ×${b.count}</span>
+              <span class="amber-text">${b.subtotalMass.toFixed(2)} g/mol (${b.percentage.toFixed(1)}%)</span>
+            </div>
+            <div class="progress-bar small"><div class="progress-fill cyan" style="width:${Math.min(100, b.percentage).toFixed(1)}%"></div></div>
+          </div>
+        `).join('')}
+      `;
+    }
+
+    const recipesHtml = SYNTHESIS_RECIPES.map((rec, idx) => {
+      const req = extractElementsFromEquation(rec.equation);
+      const unlocked = req.size > 0 && [...req].every((s) => collected.has(s));
+      const isMixed = this.completedMixtures.has(rec.title);
+      const balanced = unlocked ? balanceEquation(rec.equation) : null;
+      const eqText = balanced?.ok ? balanced.result.formattedEquation : rec.equation;
+      const mass = isMixed ? calculateMolarMass(rec.productFormula) : null;
+
+      return `
+        <div class="recipe-row ${unlocked ? 'unlocked' : ''}">
+          <div class="recipe-info">
+            <div class="${unlocked ? 'amber-text' : 'muted-label'}" style="font-weight:700">${esc(unlocked ? rec.title : `${rec.title} (Bloqueada)`)}</div>
+            <div class="muted-copy">${unlocked ? esc(eqText) : `Faltan ${[...req].filter((s) => !collected.has(s)).length} elemento(s) por conseguir en combate`}</div>
+            ${unlocked && isMixed ? `<div class="emerald-text small-label">✓ ${esc(rec.resultNote)} (${mass ? `${mass.totalMolarMass.toFixed(2)} g/mol` : ''})</div>` : ''}
+          </div>
+          ${unlocked
+            ? `<button type="button" class="${isMixed ? 'btn-emerald' : 'btn-cyan'}" data-mix-idx="${idx}">${isMixed ? 'MEZCLADO ✓' : 'MEZCLAR'}</button>`
+            : '<span class="crimson-text">🔒</span>'}
+        </div>
+      `;
+    }).join('');
+
+    return `
+      <div class="lab-card">
+        <div class="emerald-text small-label">ELEMENTOS DISPONIBLES PARA MEZCLAS (${collected.size})</div>
+        <div class="${sorted.length ? '' : 'crimson-text'}">${sorted.length ? esc(sorted.join(' • ')) : 'Sin elementos aún. Recoge cápsulas en la selva.'}</div>
+      </div>
+      <div class="lab-card" style="border-color:#00E676">
+        <div class="emerald-text small-label">CALCULADORA DE MASA MOLAR Y COMPOSICIÓN %</div>
+        <div class="search-row">
+          <input id="mol-formula-input" class="tactical-input" type="text" value="${esc(this.molInput)}" placeholder="Ej: H2O" autocomplete="off" />
+        </div>
+        <div class="chip-scroll">${sampleChips}</div>
+        ${molarHtml}
+      </div>
+      <div class="lab-card" style="border-color:#00E5FF">
+        <div class="cyan-text small-label">⚗ SINTETIZADOR DE MEZCLAS Y REACCIONES</div>
+        <div class="recipe-list">${recipesHtml}</div>
+      </div>
+    `;
+  }
+
+  _renderChallenge() {
+    if (this.chalCompleted) {
+      return `
+        <div class="lab-card" style="border-color:#FF5722">
+          <div class="amber-text" style="font-size:1.5rem">🏆 ¡ARSENAL QUÍMICO DESBLOQUEADO!</div>
+          <p class="muted-copy">Completaste los retos con ${this.chalCorrectCount}/${CHALLENGE_BANK.length} aciertos. Tu soldado recibió armamento mejorado, escudo y salud en el campo de batalla.</p>
+          <button type="button" class="btn-emerald" data-action="close-lab">VOLVER AL COMBATE</button>
+        </div>
+      `;
+    }
+    const q = CHALLENGE_BANK[this.chalIndex];
+    const optsHtml = q.options.map((opt, idx) => {
+      const answered = this.chalSelectedOption !== null;
+      const isCorrect = idx === q.correctIndex;
+      const isPicked = idx === this.chalSelectedOption;
+      const cls = !answered ? '' : isCorrect ? 'correct' : isPicked ? 'wrong' : '';
+      return `<button type="button" class="challenge-opt ${cls}" data-chal-opt="${idx}" ${answered ? 'disabled' : ''}>${esc(opt)}</button>`;
+    }).join('');
+
+    let feedbackHtml = '';
+    if (this.chalSelectedOption !== null) {
+      const won = this.chalSelectedOption === q.correctIndex;
+      feedbackHtml = `
+        <div class="lab-card ${won ? 'success-card' : 'warn-card'}">
+          <strong class="${won ? 'emerald-text' : 'amber-text'}">${won ? '¡CORRECTO! Arma mejorada +400 PTS' : 'REVISIÓN QUÍMICA:'}</strong>
+          <p class="muted-copy">${esc(q.explanation)}</p>
+        </div>
+        <button type="button" class="btn-amber" id="chal-next-btn">${this.chalIndex < CHALLENGE_BANK.length - 1 ? 'SIGUIENTE RETO' : 'FINALIZAR DESAFÍO'}</button>
+      `;
+    }
+
+    return `
+      <div class="lab-card" style="border-color:#FF5722">
+        <div class="row-between">
+          <span class="orange-text small-label">DESAFÍO ESTEQUIMÉTRICO ${this.chalIndex + 1}/${CHALLENGE_BANK.length}</span>
+          <span class="emerald-text small-label">ACIERTOS: ${this.chalCorrectCount}</span>
+        </div>
+        <div class="challenge-prompt">${esc(q.prompt)}</div>
+        <div class="challenge-opts">${optsHtml}</div>
+        ${feedbackHtml}
+      </div>
+    `;
+  }
+
+  _renderVault(collected, bossCount, maxZ) {
+    const pct = Math.min(100, Math.round((collected.size / 118) * 100));
+    const chips = [
+      `<button type="button" class="chip ${!this.vaultCategory ? 'chip-active' : ''}" data-vault-cat="">Todas (${collected.size}/118)</button>`,
+      ...ELEMENT_CATEGORY_LIST.map((cat) => {
+        const list = ALL_ELEMENTS.filter((e) => e.category.id === cat.id);
+        const ownedCount = list.filter((e) => collected.has(e.symbol)).length;
+        return `
+          <button type="button" class="chip ${this.vaultCategory === cat.id ? 'chip-active' : ''}" data-vault-cat="${cat.id}" style="${this.vaultCategory === cat.id ? `background:${cat.color};color:#0E1310;border-color:${cat.color}` : ''}">
+            ${esc(cat.labelEs)} (${ownedCount}/${list.length})
+          </button>
+        `;
+      }),
+    ].join('');
+
+    const cats = this.vaultCategory
+      ? ELEMENT_CATEGORY_LIST.filter((c) => c.id === this.vaultCategory)
+      : ELEMENT_CATEGORY_LIST;
+
+    const sections = cats.map((cat) => {
+      const allInCat = ALL_ELEMENTS.filter((e) => e.category.id === cat.id);
+      const visible = this.vaultOnlyCollected ? allInCat.filter((e) => collected.has(e.symbol)) : allInCat;
+      const unlockedCount = allInCat.filter((e) => collected.has(e.symbol)).length;
+      if (!visible.length && this.vaultOnlyCollected) return '';
+
+      const cards = visible.map((el) => {
+        if (collected.has(el.symbol)) {
+          return `
+            <div class="vault-card" style="border-color:${cat.color}">
+              <div class="vault-head">
+                <div class="vault-badge" style="border-color:${cat.color};color:${cat.color}">
+                  <small>${el.atomicNumber}</small>
+                  <strong>${esc(el.symbol)}</strong>
+                </div>
+                <div>
+                  <div><strong>${el.atomicNumber}. ${esc(el.nameEs)}</strong> <span class="emerald-text">✓</span></div>
+                  <div class="small-label" style="color:${cat.color}">Masa: ${el.atomicMass} u • Config: ${esc(el.electronConfig)} • ${esc(el.state25C)}</div>
+                </div>
+              </div>
+              <div class="stat-grid">
+                <div class="stat-pill"><span>p⁺</span><strong>${el.protons}</strong></div>
+                <div class="stat-pill"><span>e⁻</span><strong>${el.electrons}</strong></div>
+                <div class="stat-pill"><span>n⁰</span><strong>${el.neutrons}</strong></div>
+                <div class="stat-pill"><span>Valencias</span><strong>${esc(el.valences)}</strong></div>
+                <div class="stat-pill"><span>Oxidación</span><strong>${esc(el.oxidationStates)}</strong></div>
+              </div>
+              <div class="muted-copy">EN: ${el.electronegativity ?? 'N/D'} • Grupo ${el.group}, Período ${el.period} — ${esc(el.summaryEs)}</div>
+            </div>
+          `;
+        }
+        const gated = el.atomicNumber > maxZ;
+        const reqText = el.atomicNumber <= 54 ? 'Vence a Dalton (Ol. 10)' : el.atomicNumber <= 86 ? 'Vence a Schrödinger (Ol. 20)' : 'Vence a Bohr (Ol. 30)';
+        return `
+          <div class="vault-locked-row">
+            <div>
+              <strong>🔒 Z = ${el.atomicNumber}</strong>
+              <span class="${gated ? 'amber-text' : 'muted-label'} small-label"> — ${gated ? reqText : 'Disponible en cápsulas de la selva'}</span>
+            </div>
+            <span class="${gated ? 'amber-text' : 'muted-label'} small-label">${gated ? 'JEFE' : 'PENDIENTE'}</span>
+          </div>
+        `;
+      }).join('');
+
+      return `
+        <div class="lab-card" style="border-color:${cat.color}">
+          <div class="row-between">
+            <strong style="color:${cat.color}">${esc(cat.labelEs.toUpperCase())}</strong>
+            <span class="small-label">${unlockedCount} / ${allInCat.length} desbloqueados</span>
+          </div>
+          <div class="vault-list">${cards}</div>
+        </div>
+      `;
+    }).join('');
+
+    return `
+      <div class="lab-card" style="border-color:#00E5FF">
+        <div class="row-between">
+          <div>
+            <strong class="amber-text">★ COLECCIÓN QUÍMICA (${collected.size}/118)</strong>
+            <div class="emerald-text small-label">${esc(bossTierDescription(bossCount))}</div>
+          </div>
+          <button type="button" class="chip ${this.vaultOnlyCollected ? 'chip-active' : ''}" id="vault-filter-toggle">
+            ${this.vaultOnlyCollected ? 'Solo conseguidos' : 'Ver todos (118)'}
+          </button>
+        </div>
+        <div class="progress-bar"><div class="progress-fill" style="width:${pct}%"></div></div>
+        <p class="muted-copy">Clasificación por familia y Z. Cápsulas habilitadas hasta Z=${maxZ}.</p>
+      </div>
+      <div class="chip-scroll">${chips}</div>
+      ${sections || '<div class="lab-card muted-copy">Aún no has recolectado cápsulas elementales. Derrota zombies en la selva.</div>'}
+    `;
+  }
+
+  _bindEvents(labType, simState) {
+    this.container.querySelectorAll('[data-action="close-lab"]').forEach((btn) => {
+      btn.addEventListener('click', () => this.onClose());
+    });
+
+    if (labType === 'PERIODIC_TABLE') {
+      const search = this.container.querySelector('#pt-search-input');
+      search?.addEventListener('input', (e) => {
+        this.ptSearch = e.target.value;
+        this.render(labType, simState);
+        const again = this.container.querySelector('#pt-search-input');
+        again?.focus();
+        again?.setSelectionRange(this.ptSearch.length, this.ptSearch.length);
+      });
+      this.container.querySelector('#pt-clear-search')?.addEventListener('click', () => {
+        this.ptSearch = '';
+        this.render(labType, simState);
+      });
+      this.container.querySelectorAll('[data-pt-cat]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const cat = btn.getAttribute('data-pt-cat') || null;
+          this.ptCategory = this.ptCategory === cat ? null : cat;
+          this.render(labType, simState);
+        });
+      });
+      this.container.querySelectorAll('[data-pt-z]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.ptSelectedZ = Number(btn.getAttribute('data-pt-z'));
+          this.render(labType, simState);
+        });
+      });
+    } else if (labType === 'BALANCER') {
+      const input = this.container.querySelector('#bal-eq-input');
+      input?.addEventListener('input', (e) => {
+        this.balInput = e.target.value;
+      });
+      const attempt = (raw) => {
+        const used = extractElementsFromEquation(raw);
+        const missing = [...used].filter((s) => !simState.collectedElements.has(s)).sort();
+        if (missing.length > 0) {
+          this.balMissing = missing;
+          this.balOutcome = null;
+        } else if (!raw.trim()) {
+          this.balMissing = [];
+          this.balOutcome = { ok: false, error: 'Escribe una ecuación química usando tus elementos conseguidos.' };
+        } else {
+          this.balMissing = [];
+          this.balOutcome = balanceEquation(raw);
+        }
+        this.render(labType, simState);
+      };
+      this.container.querySelector('#bal-submit-btn')?.addEventListener('click', () => attempt(this.balInput));
+      this.container.querySelectorAll('[data-bal-token]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.balInput += btn.getAttribute('data-bal-token') || '';
+          this.render(labType, simState);
+        });
+      });
+      this.container.querySelectorAll('[data-bal-preset]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const idx = Number(btn.getAttribute('data-bal-preset'));
+          const [, eq] = PRESET_EQUATIONS[idx];
+          const req = extractElementsFromEquation(eq);
+          if ([...req].every((s) => simState.collectedElements.has(s))) {
+            this.balInput = eq;
+            attempt(eq);
+          } else {
+            this.balMissing = [...req].filter((s) => !simState.collectedElements.has(s)).sort();
+            this.balOutcome = null;
+            this.render(labType, simState);
+          }
+        });
+      });
+    } else if (labType === 'REACTIONS_MOLAR') {
+      const input = this.container.querySelector('#mol-formula-input');
+      input?.addEventListener('input', (e) => {
+        this.molInput = e.target.value;
+        this.render(labType, simState);
+        const again = this.container.querySelector('#mol-formula-input');
+        again?.focus();
+        again?.setSelectionRange(this.molInput.length, this.molInput.length);
+      });
+      this.container.querySelectorAll('[data-mol-sample]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.molInput = btn.getAttribute('data-mol-sample') || '';
+          this.render(labType, simState);
+        });
+      });
+      this.container.querySelectorAll('[data-mix-idx]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const rec = SYNTHESIS_RECIPES[Number(btn.getAttribute('data-mix-idx'))];
+          this.completedMixtures.add(rec.title);
+          this.molInput = rec.productFormula;
+          this.render(labType, simState);
+        });
+      });
+    } else if (labType === 'CHEM_CHALLENGE') {
+      this.container.querySelectorAll('[data-chal-opt]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          if (this.chalSelectedOption !== null) return;
+          const idx = Number(btn.getAttribute('data-chal-opt'));
+          this.chalSelectedOption = idx;
+          if (idx === CHALLENGE_BANK[this.chalIndex].correctIndex) {
+            this.chalCorrectCount += 1;
+            this.onRewardWeapon(this.chalCorrectCount >= 3);
+          }
+          this.render(labType, simState);
+        });
+      });
+      this.container.querySelector('#chal-next-btn')?.addEventListener('click', () => {
+        if (this.chalIndex < CHALLENGE_BANK.length - 1) {
+          this.chalIndex += 1;
+          this.chalSelectedOption = null;
+        } else {
+          this.chalCompleted = true;
+        }
+        this.render(labType, simState);
+      });
+    } else if (labType === 'ELEMENT_VAULT') {
+      this.container.querySelector('#vault-filter-toggle')?.addEventListener('click', () => {
+        this.vaultOnlyCollected = !this.vaultOnlyCollected;
+        this.render(labType, simState);
+      });
+      this.container.querySelectorAll('[data-vault-cat]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const cat = btn.getAttribute('data-vault-cat') || null;
+          this.vaultCategory = this.vaultCategory === cat ? null : cat;
+          this.render(labType, simState);
+        });
+      });
+    }
+  }
+}

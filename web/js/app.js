@@ -1,0 +1,860 @@
+import {
+  BOSS_KINDS,
+  PLAYABLE_HEROES,
+  WEAPON_TYPES,
+  bossTierDescription,
+} from './constants.js';
+import { GameAudioEngine } from './audio.js';
+import {
+  GameSimulation,
+  serializeUpgradeCard,
+} from './gameEngine.js';
+import {
+  renderRadarMap,
+  renderWorld,
+} from './renderer.js';
+import {
+  CloudSyncService,
+  loadLocalSettings,
+  saveLocalSettings,
+} from './cloudSync.js';
+import { LabModalController } from './labsUi.js';
+
+const $ = (id) => document.getElementById(id);
+
+function installIosAntiZoomGuards() {
+  document.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
+  document.addEventListener('gesturechange', (e) => e.preventDefault(), { passive: false });
+  document.addEventListener('gestureend', (e) => e.preventDefault(), { passive: false });
+
+  let lastTouchEnd = 0;
+  document.addEventListener(
+    'touchend',
+    (e) => {
+      const target = e.target;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+      const now = Date.now();
+      if (now - lastTouchEnd <= 280) {
+        e.preventDefault();
+      }
+      lastTouchEnd = now;
+    },
+    { passive: false }
+  );
+}
+
+function registerServiceWorker() {
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  }
+}
+
+async function bootstrap() {
+  installIosAntiZoomGuards();
+  registerServiceWorker();
+
+  const savedSettings = loadLocalSettings();
+  const audioEngine = new GameAudioEngine();
+  audioEngine.musicEnabled = savedSettings.musicEnabled ?? true;
+  audioEngine.musicVolume = Number(savedSettings.musicVolume ?? 0.65);
+  audioEngine.sfxEnabled = savedSettings.sfxEnabled ?? true;
+  audioEngine.sfxVolume = Number(savedSettings.sfxVolume ?? 0.75);
+
+  const cloud = new CloudSyncService();
+
+  let saveTimer = null;
+  let rankTimer = null;
+
+  const sim = new GameSimulation({
+    initialSettings: savedSettings,
+    onPlaySfx: (ev) => audioEngine.playSfx(ev),
+    onTrackModeChange: (mode) => audioEngine.setTrackMode(mode),
+    onSaveProgress: (st, immediate) => scheduleSaveProgress(st, immediate),
+    onSyncRanking: (st, immediate) => scheduleSyncRanking(st, immediate),
+  });
+
+  function buildProgressPayload(st) {
+    const saveWave = st.phase === 'GAME_OVER' && st.diedAgainstBoss ? sim.getCheckpointWave() : st.waveNumber;
+    return {
+      collectedElements: [...st.collectedElements],
+      currentWave: saveWave,
+      bossesDefeatedCount: st.bossesDefeatedCount,
+      lastClearedBossWave: st.lastClearedBossWave,
+      score: st.score,
+      enemiesDefeated: st.enemiesDefeated,
+      upgradeTier: st.upgradeTier,
+      nextUpgradeKillsTarget: st.nextUpgradeKillsTarget,
+      speedMultiplier: st.player.speedMultiplier,
+      damageMultiplier: st.player.damageMultiplier,
+      fireRateMultiplier: st.player.fireRateMultiplier,
+      luckBonus: st.player.luckBonus,
+      bonusMaxHp: Math.max(0, st.player.maxHp - 100),
+      shield: st.player.shield,
+      acquiredUpgrades: st.acquiredUpgrades.map(serializeUpgradeCard),
+      unlockedBossHeroes: [...st.unlockedBossHeroes],
+      activeHero: st.player.hero,
+    };
+  }
+
+  function scheduleSaveProgress(st, immediate = false) {
+    if (saveTimer) clearTimeout(saveTimer);
+    if (immediate) {
+      cloud.savePlayerProgress(buildProgressPayload(st));
+    } else {
+      saveTimer = setTimeout(() => cloud.savePlayerProgress(buildProgressPayload(st)), 650);
+    }
+  }
+
+  function scheduleSyncRanking(st, immediate = false) {
+    if (rankTimer) clearTimeout(rankTimer);
+    const run = () =>
+      cloud.syncRealtimeGlobalRank({
+        fallbackPlayerName: cloud.currentUser?.displayName || `Soldado ${cloud.getActiveUserId().slice(0, 5)}`,
+        zombiesKilled: st.enemiesDefeated,
+        waveReached: st.waveNumber,
+        score: st.score,
+        elementsUnlocked: st.collectedElements.size,
+      });
+    if (immediate) run();
+    else rankTimer = setTimeout(run, 550);
+  }
+
+  function persistSettings() {
+    saveLocalSettings(sim.settings);
+  }
+
+  // Unlock iOS Safari Web Audio on first user interaction
+  const unlockAudioOnce = () => {
+    audioEngine.unlock();
+  };
+  window.addEventListener('pointerdown', unlockAudioOnce, { passive: true });
+  window.addEventListener('touchstart', unlockAudioOnce, { passive: true });
+  window.addEventListener('keydown', unlockAudioOnce, { passive: true });
+
+  // Lab Modal Controller
+  const labController = new LabModalController($('lab-modal'), {
+    onRewardWeapon: (isFinal) => sim.rewardChallengeSuccess(isFinal),
+    onClose: () => {
+      sim.closeActiveLab();
+      syncAllDom();
+    },
+  });
+
+  // Canvas & HiDPI resize
+  const worldCanvas = $('world-canvas');
+  const worldCtx = worldCanvas.getContext('2d');
+  const minimapCanvas = $('minimap-canvas');
+  const minimapCtx = minimapCanvas.getContext('2d');
+  const fullmapCanvas = $('fullmap-canvas');
+  const fullmapCtx = fullmapCanvas.getContext('2d');
+
+  let viewW = window.innerWidth;
+  let viewH = window.innerHeight;
+  let orientationDismissed = false;
+
+  function resizeCanvases() {
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    viewW = window.innerWidth;
+    viewH = window.innerHeight;
+    worldCanvas.width = Math.floor(viewW * dpr);
+    worldCanvas.height = Math.floor(viewH * dpr);
+    worldCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const hint = $('orientation-hint');
+    const isPortraitMobile = viewH > viewW && ('ontouchstart' in window || navigator.maxTouchPoints > 0);
+    hint.classList.toggle('hidden', !isPortraitMobile || orientationDismissed);
+  }
+  window.addEventListener('resize', resizeCanvases);
+  resizeCanvases();
+  $('btn-dismiss-orientation').addEventListener('click', () => {
+    orientationDismissed = true;
+    $('orientation-hint').classList.add('hidden');
+  });
+
+  // Multi-touch Joystick (tracks pointerId)
+  const joyZone = $('joystick-zone');
+  const joyKnob = $('joystick-knob');
+  let joyPointerId = null;
+
+  function updateJoystickFromClient(clientX, clientY) {
+    const rect = joyZone.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const maxR = Math.max(20, (rect.width - joyKnob.offsetWidth) / 2);
+    const dx = clientX - cx;
+    const dy = clientY - cy;
+    const dist = Math.hypot(dx, dy);
+    const clampedX = dist > maxR && dist > 0.001 ? (dx / dist) * maxR : dx;
+    const clampedY = dist > maxR && dist > 0.001 ? (dy / dist) * maxR : dy;
+    joyKnob.style.transform = `translate(${clampedX.toFixed(1)}px, ${clampedY.toFixed(1)}px)`;
+    sim.setJoystickVector(clampedX / maxR, clampedY / maxR);
+  }
+
+  function resetJoystick() {
+    joyPointerId = null;
+    joyZone.classList.remove('active');
+    joyKnob.style.transform = 'translate(0px, 0px)';
+    sim.setJoystickVector(0, 0);
+  }
+
+  joyZone.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    unlockAudioOnce();
+    joyPointerId = e.pointerId;
+    try { joyZone.setPointerCapture(e.pointerId); } catch {}
+    joyZone.classList.add('active');
+    updateJoystickFromClient(e.clientX, e.clientY);
+  });
+  joyZone.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== joyPointerId) return;
+    e.preventDefault();
+    updateJoystickFromClient(e.clientX, e.clientY);
+  });
+  joyZone.addEventListener('pointerup', (e) => {
+    if (e.pointerId === joyPointerId) resetJoystick();
+  });
+  joyZone.addEventListener('pointercancel', (e) => {
+    if (e.pointerId === joyPointerId) resetJoystick();
+  });
+
+  // Multi-touch Fire Button
+  const fireBtn = $('fire-btn');
+  let firePointerId = null;
+  fireBtn.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    unlockAudioOnce();
+    firePointerId = e.pointerId;
+    try { fireBtn.setPointerCapture(e.pointerId); } catch {}
+    fireBtn.classList.add('pressed');
+    sim.setFiring(true);
+  });
+  const releaseFire = (e) => {
+    if (e.pointerId !== firePointerId) return;
+    firePointerId = null;
+    fireBtn.classList.remove('pressed');
+    sim.setFiring(false);
+  };
+  fireBtn.addEventListener('pointerup', releaseFire);
+  fireBtn.addEventListener('pointercancel', releaseFire);
+
+  // PC Keyboard controls
+  window.addEventListener('keydown', (e) => {
+    const tag = document.activeElement?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+    const st = sim.state;
+
+    if (e.code === 'Escape') {
+      if (st.activeLab) sim.closeActiveLab();
+      else if (st.showSettings) sim.toggleSettings(false);
+      else if (st.showRegistry) sim.toggleRegistry(false);
+      else if (st.showHeroSelect) sim.toggleHeroSelect(false);
+      else if (st.showFullMap) sim.toggleFullMap();
+      syncAllDom();
+      return;
+    }
+
+    if (st.activeLab || st.showRegistry || st.showHeroSelect || st.showSettings || st.pendingUpgradeChoices.length > 0) return;
+
+    if (st.showFullMap) {
+      if (e.code === 'KeyM') {
+        sim.toggleFullMap();
+        syncAllDom();
+      }
+      return;
+    }
+
+    if (e.code === 'KeyW' || e.code === 'ArrowUp') sim.setMoveKey('W', true);
+    else if (e.code === 'KeyS' || e.code === 'ArrowDown') sim.setMoveKey('S', true);
+    else if (e.code === 'KeyA' || e.code === 'ArrowLeft') sim.setMoveKey('A', true);
+    else if (e.code === 'KeyD' || e.code === 'ArrowRight') sim.setMoveKey('D', true);
+    else if (e.code === 'Space' || e.code === 'KeyJ') {
+      e.preventDefault();
+      sim.setFiring(true);
+    } else if (e.code === 'KeyE') {
+      if (sim.interactWithNearbyLab()) syncAllDom();
+    } else if (e.code === 'KeyM') {
+      sim.toggleFullMap();
+      syncAllDom();
+    }
+  });
+
+  window.addEventListener('keyup', (e) => {
+    if (e.code === 'KeyW' || e.code === 'ArrowUp') sim.setMoveKey('W', false);
+    else if (e.code === 'KeyS' || e.code === 'ArrowDown') sim.setMoveKey('S', false);
+    else if (e.code === 'KeyA' || e.code === 'ArrowLeft') sim.setMoveKey('A', false);
+    else if (e.code === 'KeyD' || e.code === 'ArrowRight') sim.setMoveKey('D', false);
+    else if (e.code === 'Space' || e.code === 'KeyJ') sim.setFiring(false);
+  });
+
+  // UI Event Handlers
+  const setControlMode = (mode) => {
+    sim.clearMovementAndFire();
+    sim.settings.controlMode = mode;
+    persistSettings();
+    syncAllDom();
+  };
+
+  $('btn-mode-celular').addEventListener('click', () => setControlMode('CELULAR'));
+  $('btn-mode-pc').addEventListener('click', () => setControlMode('PC'));
+  $('btn-set-celular').addEventListener('click', () => setControlMode('CELULAR'));
+  $('btn-set-pc').addEventListener('click', () => setControlMode('PC'));
+
+  $('btn-start-mission').addEventListener('click', () => {
+    unlockAudioOnce();
+    sim.startMission();
+    syncAllDom();
+  });
+  $('btn-new-mission').addEventListener('click', () => {
+    unlockAudioOnce();
+    sim.startFreshWaveOne();
+    syncAllDom();
+  });
+  $('btn-retry-mission').addEventListener('click', () => {
+    unlockAudioOnce();
+    sim.restartMission();
+    syncAllDom();
+  });
+
+  $('btn-hud-settings').addEventListener('click', () => { sim.toggleSettings(true); syncAllDom(); });
+  $('btn-briefing-settings').addEventListener('click', () => { sim.toggleSettings(true); syncAllDom(); });
+  $('btn-close-settings').addEventListener('click', () => { sim.toggleSettings(false); syncAllDom(); });
+  $('btn-resume-settings').addEventListener('click', () => { sim.toggleSettings(false); syncAllDom(); });
+
+  $('btn-hud-ranking').addEventListener('click', () => { sim.toggleRegistry(true); syncAllDom(); });
+  $('btn-briefing-ranking').addEventListener('click', () => { sim.toggleRegistry(true); syncAllDom(); });
+  $('btn-gameover-ranking').addEventListener('click', () => { sim.toggleRegistry(true); syncAllDom(); });
+  $('btn-close-ranking').addEventListener('click', () => { sim.toggleRegistry(false); syncAllDom(); });
+
+  $('btn-hud-hero').addEventListener('click', () => { sim.toggleHeroSelect(true); syncAllDom(); });
+  $('btn-briefing-heroes').addEventListener('click', () => { sim.toggleHeroSelect(true); syncAllDom(); });
+  $('btn-close-heroes').addEventListener('click', () => { sim.toggleHeroSelect(false); syncAllDom(); });
+
+  $('btn-minimap').addEventListener('click', () => { sim.toggleFullMap(); syncAllDom(); });
+  $('btn-close-fullmap').addEventListener('click', () => { sim.toggleFullMap(); syncAllDom(); });
+  $('btn-close-fullmap-cta').addEventListener('click', () => { sim.toggleFullMap(); syncAllDom(); });
+  $('btn-interact-lab').addEventListener('click', () => {
+    if (sim.interactWithNearbyLab()) syncAllDom();
+  });
+
+  // Settings Tabs & Controls
+  let settingsTab = 'CONTROLS';
+  $('tab-settings-controls').addEventListener('click', () => {
+    settingsTab = 'CONTROLS';
+    syncSettingsPanel();
+  });
+  $('tab-settings-skills').addEventListener('click', () => {
+    settingsTab = 'SKILLS';
+    syncSettingsPanel();
+  });
+
+  $('rng-btn-scale').addEventListener('input', (e) => {
+    sim.settings.buttonScale = Number(e.target.value);
+    persistSettings();
+    syncAllDom();
+  });
+  $('chk-music-enabled').addEventListener('change', (e) => {
+    sim.settings.musicEnabled = e.target.checked;
+    audioEngine.musicEnabled = e.target.checked;
+    persistSettings();
+  });
+  $('rng-music-vol').addEventListener('input', (e) => {
+    const v = Number(e.target.value);
+    sim.settings.musicVolume = v;
+    audioEngine.musicVolume = v;
+    $('lbl-music-vol').textContent = `${Math.round(v * 100)}%`;
+    persistSettings();
+  });
+  $('chk-sfx-enabled').addEventListener('change', (e) => {
+    sim.settings.sfxEnabled = e.target.checked;
+    audioEngine.sfxEnabled = e.target.checked;
+    persistSettings();
+  });
+  $('rng-sfx-vol').addEventListener('input', (e) => {
+    const v = Number(e.target.value);
+    sim.settings.sfxVolume = v;
+    audioEngine.sfxVolume = v;
+    $('lbl-sfx-vol').textContent = `${Math.round(v * 100)}%`;
+    persistSettings();
+  });
+
+  // Google Sign-In / Out (when Firebase Web is configured)
+  const triggerGoogleSignIn = async () => {
+    const res = await cloud.signInWithGoogle();
+    if (res.ok && !res.redirected) {
+      const saved = await cloud.loadPlayerProgress();
+      if (saved) sim.applySavedProgress(saved);
+    } else if (res.error) {
+      alert(res.error);
+    }
+    syncAllDom();
+  };
+  $('btn-google-signin').addEventListener('click', triggerGoogleSignIn);
+  $('btn-settings-google-signin').addEventListener('click', triggerGoogleSignIn);
+  $('btn-settings-signout').addEventListener('click', async () => {
+    await cloud.signOut();
+    syncAllDom();
+  });
+
+  // Global Ranking Rename
+  $('btn-ranking-rename').addEventListener('click', async () => {
+    const input = $('ranking-name-input');
+    const st = sim.state;
+    const msgEl = $('ranking-status-msg');
+    msgEl.textContent = 'Actualizando...';
+    msgEl.className = 'small-label cyan-text';
+    const res = await cloud.renameGlobalRankPlayer({
+      newName: input.value,
+      zombiesKilled: st.enemiesDefeated,
+      waveReached: st.waveNumber,
+      score: st.score,
+      elementsUnlocked: st.collectedElements.size,
+    });
+    if (res.ok) {
+      msgEl.textContent = `Nombre actualizado: ${input.value.trim()}`;
+      msgEl.className = 'small-label emerald-text';
+    } else {
+      msgEl.textContent = res.error || 'Error al actualizar nombre';
+      msgEl.className = 'small-label crimson-text';
+    }
+  });
+
+  function syncSettingsPanel() {
+    $('tab-settings-controls').classList.toggle('active', settingsTab === 'CONTROLS');
+    $('tab-settings-skills').classList.toggle('active', settingsTab === 'SKILLS');
+    $('settings-tab-controls').classList.toggle('hidden', settingsTab !== 'CONTROLS');
+    $('settings-tab-skills').classList.toggle('hidden', settingsTab !== 'SKILLS');
+
+    $('btn-set-celular').classList.toggle('active', sim.settings.controlMode === 'CELULAR');
+    $('btn-set-pc').classList.toggle('active', sim.settings.controlMode === 'PC');
+    $('rng-btn-scale').value = String(sim.settings.buttonScale);
+    $('lbl-btn-scale').textContent = `${Math.round(sim.settings.buttonScale * 100)}%`;
+    $('chk-music-enabled').checked = sim.settings.musicEnabled;
+    $('rng-music-vol').value = String(sim.settings.musicVolume);
+    $('lbl-music-vol').textContent = `${Math.round(sim.settings.musicVolume * 100)}%`;
+    $('chk-sfx-enabled').checked = sim.settings.sfxEnabled;
+    $('rng-sfx-vol').value = String(sim.settings.sfxVolume);
+    $('lbl-sfx-vol').textContent = `${Math.round(sim.settings.sfxVolume * 100)}%`;
+
+    $('settings-account-label').textContent = cloud.getActiveUserLabel();
+    $('btn-settings-google-signin').classList.toggle('hidden', !(cloud.mode === 'firebase' && !cloud.currentUser));
+    $('btn-settings-signout').classList.toggle('hidden', !(cloud.mode === 'firebase' && cloud.currentUser));
+
+    if (settingsTab === 'SKILLS') {
+      const p = sim.state.player;
+      const st = sim.state;
+      const cardsHtml = st.acquiredUpgrades.length
+        ? st.acquiredUpgrades.map((c) => `
+          <div class="rank-item" style="border-color:${c.rarity.color}">
+            <div>
+              <strong style="color:${c.rarity.color}">${c.title}</strong>
+              <div class="muted-copy">${c.description}</div>
+            </div>
+            <span class="rarity-badge" style="background:${c.rarity.color}">${c.badgeText}</span>
+          </div>
+        `).join('')
+        : '<div class="muted-copy">Aún no has elegido cartas de mejora. Vence zombies en combate para desbloquear tu primer borrador.</div>';
+
+      $('settings-tab-skills').innerHTML = `
+        <div class="lab-card" style="border-color:#00E5FF">
+          <div class="cyan-text small-label">ESTADÍSTICAS ACTUALES DEL SOLDADO</div>
+          <div class="stat-grid">
+            <div class="stat-pill"><span>Salud Máx</span><strong>${p.maxHp} HP</strong></div>
+            <div class="stat-pill"><span>Velocidad</span><strong>${Math.round(p.speedMultiplier * 100)}%</strong></div>
+            <div class="stat-pill"><span>Daño</span><strong>${Math.round(p.damageMultiplier * 100)}%</strong></div>
+            <div class="stat-pill"><span>Cadencia</span><strong>${Math.round(p.fireRateMultiplier * 100)}%</strong></div>
+            <div class="stat-pill"><span>Suerte Botín</span><strong>+${Math.round(p.luckBonus * 100)}%</strong></div>
+            <div class="stat-pill"><span>Próxima carta</span><strong>${st.enemiesDefeated}/${st.nextUpgradeKillsTarget} ☠</strong></div>
+          </div>
+        </div>
+        <div class="lab-card">
+          <div class="amber-text small-label">CARTAS ADQUIRIDAS (${st.acquiredUpgrades.length})</div>
+          ${cardsHtml}
+        </div>
+      `;
+    }
+  }
+
+  function syncRankingModal() {
+    const st = sim.state;
+    const uid = cloud.getActiveUserId();
+    const myEntry = cloud.records.find((r) => r.userId === uid);
+    const input = $('ranking-name-input');
+    if (document.activeElement !== input && myEntry?.playerName && !input.value) {
+      input.value = myEntry.playerName;
+    }
+    $('ranking-my-kills').textContent = `${st.enemiesDefeated} zombies`;
+    $('ranking-my-meta').textContent = `Oleada ${st.waveNumber} • ${st.score} pts • ${st.collectedElements.size}/118 elem`;
+    $('ranking-list-title').textContent = `TOP GLOBAL EN TIEMPO REAL (${cloud.records.length})`;
+
+    const listEl = $('ranking-list-scroll');
+    if (cloud.recordsLoading) {
+      listEl.innerHTML = '<div class="muted-copy center-text">Cargando ranking...</div>';
+    } else if (cloud.recordsError) {
+      listEl.innerHTML = `<div class="crimson-text center-text">${cloud.recordsError}</div>`;
+    } else if (cloud.records.length === 0) {
+      listEl.innerHTML = '<div class="muted-copy center-text">Aún no hay jugadores en el ranking.<br>Elimina zombies en partida para aparecer automáticamente.</div>';
+    } else {
+      listEl.innerHTML = cloud.records.map((rec, idx) => {
+        const isMe = rec.userId === uid;
+        return `
+          <div class="rank-item ${isMe ? 'me' : ''}">
+            <div>
+              <div>
+                <strong class="${idx === 0 ? 'amber-text' : isMe ? 'emerald-text' : ''}">#${idx + 1}</strong>
+                &nbsp;<strong>${rec.playerName.replaceAll('<', '&lt;')}</strong>
+                ${isMe ? '<span class="rarity-badge" style="background:#00E676">TÚ</span>' : ''}
+              </div>
+              <div class="small-label muted-label">Oleada ${rec.waveReached} • ${rec.elementsUnlocked} elem • ${rec.score} pts</div>
+            </div>
+            <strong class="${idx === 0 ? 'amber-text' : 'emerald-text'}">${rec.zombiesKilled} ☠</strong>
+          </div>
+        `;
+      }).join('');
+    }
+  }
+
+  function syncHeroesModal() {
+    const st = sim.state;
+    const banner = $('heroes-unlock-banner');
+    if (st.newlyUnlockedBoss && BOSS_KINDS[st.newlyUnlockedBoss]) {
+      const b = BOSS_KINDS[st.newlyUnlockedBoss];
+      banner.classList.remove('hidden');
+      banner.style.borderColor = b.accentColor;
+      banner.innerHTML = `<strong style="color:${b.accentColor}">¡JEFE DERROTADO! Ya puedes jugar como ${b.displayName} con sus habilidades especiales.</strong>`;
+    } else {
+      banner.classList.add('hidden');
+    }
+
+    const grid = $('heroes-grid');
+    grid.innerHTML = '';
+    for (const hero of Object.values(PLAYABLE_HEROES)) {
+      const unlocked = !hero.unlockBoss || st.unlockedBossHeroes.has(hero.unlockBoss);
+      const active = st.player.hero === hero.id;
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = `hero-card ${unlocked ? '' : 'disabled'}`;
+      card.disabled = !unlocked;
+      card.style.borderColor = unlocked ? hero.accentColor : '';
+      if (active) card.style.background = 'rgba(0, 229, 255, 0.14)';
+
+      const ctaText = active
+        ? 'EN USO ACTUALMENTE'
+        : unlocked
+          ? 'SELECCIONAR PERSONAJE'
+          : `DERROTA A ${BOSS_KINDS[hero.unlockBoss]?.displayName || 'JEFE'}`;
+      const ctaBg = active ? hero.accentColor : unlocked ? 'rgba(255,255,255,0.12)' : '#0E1310';
+      const ctaColor = active ? '#0E1310' : unlocked ? hero.accentColor : '#72897B';
+
+      card.innerHTML = `
+        <div class="row-between">
+          <div>
+            <strong style="color:${unlocked ? hero.accentColor : '#72897B'}">${hero.displayName}</strong>
+            <div class="small-label muted-label">${hero.subtitle}</div>
+          </div>
+          <span>${!unlocked ? '🔒' : active ? '✓' : ''}</span>
+        </div>
+        <p class="muted-copy">${hero.abilityDescription}</p>
+        <div class="hero-cta" style="background:${ctaBg};color:${ctaColor}">${ctaText}</div>
+      `;
+      card.addEventListener('click', () => {
+        if (sim.selectPlayableHero(hero.id)) syncAllDom();
+      });
+      grid.appendChild(card);
+    }
+  }
+
+  function syncUpgradeModal() {
+    const st = sim.state;
+    const modal = $('upgrade-modal');
+    const visible =
+      st.phase === 'PLAYING' &&
+      st.pendingUpgradeChoices.length > 0 &&
+      !st.activeLab &&
+      !st.showRegistry &&
+      !st.showSettings &&
+      !st.showHeroSelect;
+    modal.classList.toggle('hidden', !visible);
+    if (!visible) return;
+
+    const nextTier = st.upgradeTier + 1;
+    const nextKills = 14 + nextTier * 10;
+    $('upgrade-modal-title').textContent = `✨ MEJORA DE SOLDADO — NIVEL ${nextTier}`;
+    $('upgrade-modal-sub').textContent = `Elige 1 carta para potenciar tus estadísticas. Próxima selección tras vencer +${nextKills} zombies adicionales.`;
+
+    const grid = $('upgrade-cards-grid');
+    grid.innerHTML = '';
+    for (const card of st.pendingUpgradeChoices) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'upgrade-card-btn';
+      btn.style.borderColor = card.rarity.color;
+      btn.innerHTML = `
+        <span class="rarity-badge" style="background:${card.rarity.color}">${card.rarity.label}</span>
+        <div>
+          <strong style="font-size:1rem">${card.title}</strong>
+          <p class="muted-copy">${card.description}</p>
+        </div>
+        <strong style="color:${card.rarity.color}">${card.badgeText}</strong>
+      `;
+      btn.addEventListener('click', () => {
+        sim.selectUpgradeCard(card);
+        syncAllDom();
+      });
+      grid.appendChild(btn);
+    }
+  }
+
+  function syncFullMapModal() {
+    const st = sim.state;
+    const visible = st.showFullMap && st.phase === 'PLAYING' && !st.showSettings && !st.showHeroSelect;
+    $('fullmap-modal').classList.toggle('hidden', !visible);
+    if (!visible) return;
+
+    renderRadarMap(fullmapCtx, fullmapCanvas.width, fullmapCanvas.height, st, true);
+    $('fullmap-labs-list').innerHTML = st.labs.map((lab) => {
+      const distM = Math.floor(Math.hypot(lab.x - st.player.x, lab.y - st.player.y) / 10);
+      return `
+        <div class="row-gap">
+          <span class="dot" style="width:10px;height:10px;border-radius:50%;background:${lab.accentColor};display:inline-block"></span>
+          <span class="${lab.visited ? 'emerald-text' : ''}" style="font-size:0.82rem;font-weight:700">
+            ${lab.code}: ${lab.title} (${distM}m)${lab.visited ? ' ✓' : ''}
+          </span>
+        </div>
+      `;
+    }).join('');
+  }
+
+  let lastRenderedLab = null;
+  function syncAllDom() {
+    const st = sim.state;
+    const p = st.player;
+
+    // HUD visibility
+    const showHud = st.phase === 'PLAYING';
+    $('hud-overlay').classList.toggle('hidden', !showHud);
+
+    if (showHud) {
+      const hpPct = Math.max(0, Math.min(100, (p.hp / p.maxHp) * 100));
+      const hpEl = $('hud-hp-label');
+      hpEl.textContent = `SALUD ${p.hp}/${p.maxHp}`;
+      hpEl.className = p.hp < 35 ? 'crimson-text' : 'emerald-text';
+      const hpBar = $('hud-hp-bar');
+      hpBar.style.width = `${hpPct}%`;
+      hpBar.className = `progress-fill ${p.hp < 35 ? 'crimson' : ''}`;
+
+      $('hud-wave-label').textContent = `OLEADA ${st.waveNumber}`;
+      $('hud-shield-upgrade').textContent = p.shield > 0 ? `🛡 ESCUDO +${p.shield}` : `MEJORA ${st.enemiesDefeated}/${st.nextUpgradeKillsTarget}`;
+      $('hud-shield-upgrade').className = p.shield > 0 ? 'cyan-text' : 'amber-text';
+      $('hud-slow-or-upgrade').textContent = p.slowMs > 0 ? 'CONGELADO' : p.shield > 0 ? `MEJ ${st.enemiesDefeated}/${st.nextUpgradeKillsTarget}` : '';
+
+      const wDef = WEAPON_TYPES[p.weapon];
+      const ammoStr = p.weapon === 'PISTOL' ? '∞' : String(p.specialAmmo);
+      const wEl = $('hud-weapon-label');
+      wEl.textContent = `${wDef.label} (${ammoStr})`;
+      wEl.style.color = wDef.color;
+
+      $('hud-horde-label').textContent = `HORDA ${st.enemies.length + st.waveRemainingToSpawn}`;
+      $('hud-kills-label').textContent = `ZOMBIES ${st.enemiesDefeated}`;
+      $('hud-elems-label').textContent = `ELEM ${st.collectedElements.size}/118`;
+      $('hud-rank-count').textContent = String(cloud.records.length);
+
+      const hDef = PLAYABLE_HEROES[p.hero];
+      const heroBtn = $('btn-hud-hero');
+      heroBtn.style.borderColor = hDef.accentColor;
+      heroBtn.style.color = hDef.accentColor;
+      $('hud-hero-label').textContent = `${hDef.displayName} (${1 + st.unlockedBossHeroes.size}/4)`;
+
+      // Boss Banner
+      const bossEntity = st.enemies.find((e) => e.kind === 'BOSS');
+      const bossBanner = $('boss-banner');
+      bossBanner.classList.toggle('hidden', !bossEntity);
+      if (bossEntity && bossEntity.bossKind) {
+        const b = BOSS_KINDS[bossEntity.bossKind];
+        bossBanner.style.borderColor = b.accentColor;
+        $('boss-name-label').textContent = b.displayName;
+        $('boss-name-label').style.color = b.accentColor;
+        $('boss-hp-text').textContent = `${bossEntity.hp}/${bossEntity.maxHp}`;
+        $('boss-hp-bar').style.width = `${Math.max(0, Math.min(100, (bossEntity.hp / bossEntity.maxHp) * 100))}%`;
+        $('boss-hp-bar').style.background = b.accentColor;
+
+        const shieldWrap = $('boss-shield-wrap');
+        if (bossEntity.bossKind === 'DALTON') {
+          shieldWrap.classList.remove('hidden');
+          const sPct = bossEntity.forceFieldActive && bossEntity.forceFieldMaxHp > 0
+            ? (bossEntity.forceFieldHp / bossEntity.forceFieldMaxHp) * 100
+            : (1 - bossEntity.shieldRechargeMs / 8500) * 100;
+          const sBar = $('boss-shield-bar');
+          sBar.style.width = `${Math.max(0, Math.min(100, sPct))}%`;
+          sBar.style.background = bossEntity.forceFieldActive ? '#00E5FF' : '#FFB300';
+          $('boss-ability-label').textContent = bossEntity.forceFieldActive
+            ? `ESCUDO ATÓMICO ${bossEntity.forceFieldHp}/${bossEntity.forceFieldMaxHp} — ¡RÓMPELO!`
+            : `ESCUDO ROTO — REACTIVACIÓN EN ${(bossEntity.shieldRechargeMs / 1000).toFixed(1)}s`;
+          $('boss-ability-label').style.color = bossEntity.forceFieldActive ? '#00E5FF' : '#00E676';
+        } else {
+          shieldWrap.classList.add('hidden');
+          $('boss-ability-label').textContent = bossEntity.bossKind === 'SCHRODINGER'
+            ? 'LANZANDO GATOS CUÁNTICOS'
+            : 'ÓRBITAS PLANETARIAS GIRATORIAS';
+          $('boss-ability-label').style.color = '#FFB300';
+        }
+      }
+
+      const toast = $('toast-banner');
+      toast.classList.toggle('hidden', !st.bannerAnnouncement);
+      if (st.bannerAnnouncement) toast.textContent = st.bannerAnnouncement;
+
+      // Control mode scaling & visibility
+      const isCel = sim.settings.controlMode === 'CELULAR';
+      const scale = sim.settings.buttonScale;
+      joyZone.classList.toggle('hidden', !isCel);
+      fireBtn.classList.toggle('hidden', !isCel);
+      $('pc-controls-hint').classList.toggle('hidden', isCel);
+      joyZone.style.transform = `scale(${scale})`;
+      fireBtn.style.transform = `scale(${scale})`;
+      $('fire-btn-label').textContent = p.weapon === 'PISTOL' ? 'FUEGO' : 'RAFAGA';
+
+      // Nearby lab CTA
+      const interactBtn = $('btn-interact-lab');
+      const nearestPill = $('nearest-lab-pill');
+      if (st.nearbyLab) {
+        interactBtn.classList.remove('hidden');
+        nearestPill.classList.add('hidden');
+        interactBtn.style.background = st.nearbyLab.accentColor;
+        $('interact-lab-code').textContent = `[E] ENTRAR A ${st.nearbyLab.code}`;
+        $('interact-lab-title').textContent = st.nearbyLab.title;
+      } else {
+        interactBtn.classList.add('hidden');
+        let nearest = st.labs[0];
+        let minD = Infinity;
+        for (const l of st.labs) {
+          const d = Math.hypot(l.x - p.x, l.y - p.y);
+          if (d < minD) { minD = d; nearest = l; }
+        }
+        nearestPill.classList.toggle('hidden', !nearest);
+        if (nearest) {
+          nearestPill.textContent = `${nearest.code}: ${Math.floor(minD / 10)}m`;
+          nearestPill.style.color = nearest.accentColor;
+          nearestPill.style.borderColor = nearest.accentColor;
+        }
+      }
+    }
+
+    // Briefing Modal
+    const showBriefing = st.phase === 'BRIEFING' && !st.showRegistry && !st.showSettings && !st.showHeroSelect;
+    $('briefing-modal').classList.toggle('hidden', !showBriefing);
+    if (showBriefing) {
+      $('briefing-tier-label').textContent = bossTierDescription(st.bossesDefeatedCount);
+      $('cloud-status-badge').textContent = cloud.getActiveUserLabel();
+      $('btn-google-signin').classList.toggle('hidden', !(cloud.mode === 'firebase' && !cloud.currentUser));
+      $('btn-mode-celular').classList.toggle('active', sim.settings.controlMode === 'CELULAR');
+      $('btn-mode-pc').classList.toggle('active', sim.settings.controlMode === 'PC');
+
+      $('briefing-saved-box').classList.toggle('hidden', !st.hasSavedProgress);
+      $('briefing-desc').classList.toggle('hidden', st.hasSavedProgress);
+      if (st.hasSavedProgress) {
+        $('briefing-saved-box').textContent = `☁ Progreso guardado: Oleada ${st.waveNumber} • ${st.collectedElements.size}/118 elem • ${st.enemiesDefeated} zombies`;
+      }
+      $('btn-start-mission').textContent = st.hasSavedProgress ? `▶ CONTINUAR (OL.${st.waveNumber})` : '▶ ¡INICIAR!';
+      $('btn-new-mission').classList.toggle('hidden', !st.hasSavedProgress);
+    }
+
+    // Game Over Modal
+    const showGameOver = st.phase === 'GAME_OVER' && !st.showRegistry && !st.showSettings && !st.showHeroSelect;
+    $('gameover-modal').classList.toggle('hidden', !showGameOver);
+    if (showGameOver) {
+      $('gameover-stats').innerHTML = `Oleada ${st.waveNumber} • Zombies vencidos: ${st.enemiesDefeated}<br>Puntuación: ${st.score} • Elementos: ${st.collectedElements.size}/118`;
+      $('btn-retry-mission').textContent = `↻ REINTENTAR (OLEADA ${sim.getCheckpointWave()})`;
+    }
+
+    // Settings Modal
+    $('settings-modal').classList.toggle('hidden', !st.showSettings);
+    if (st.showSettings) syncSettingsPanel();
+
+    // Ranking Modal
+    $('ranking-modal').classList.toggle('hidden', !st.showRegistry);
+    if (st.showRegistry) syncRankingModal();
+
+    // Heroes Modal
+    $('heroes-modal').classList.toggle('hidden', !st.showHeroSelect);
+    if (st.showHeroSelect) syncHeroesModal();
+
+    // Upgrade Draft Modal
+    syncUpgradeModal();
+
+    // Full Tactical Map Modal
+    syncFullMapModal();
+
+    // Laboratory Modal
+    const labModal = $('lab-modal');
+    labModal.classList.toggle('hidden', !st.activeLab);
+    if (st.activeLab && st.activeLab !== lastRenderedLab) {
+      labController.render(st.activeLab, st);
+    }
+    lastRenderedLab = st.activeLab;
+  }
+
+  cloud.subscribe(() => {
+    if (sim.state.phase === 'PLAYING' || sim.state.showRegistry) {
+      syncAllDom();
+    }
+  });
+
+  // Load initial cloud / local progress before first play
+  await cloud.init();
+  const initialSaved = await cloud.loadPlayerProgress();
+  if (initialSaved) {
+    sim.applySavedProgress(initialSaved);
+    if (initialSaved.enemiesDefeated > 0) {
+      scheduleSyncRanking(sim.state, true);
+    }
+  }
+  syncAllDom();
+
+  // Main 60fps animation & simulation loop
+  let lastTs = performance.now();
+  let hudTickAcc = 0;
+
+  function frame(ts) {
+    const dtMs = ts - lastTs;
+    lastTs = ts;
+    const nowWall = Date.now();
+
+    const prevPhase = sim.state.phase;
+    const prevKills = sim.state.enemiesDefeated;
+    const prevWave = sim.state.waveNumber;
+    const prevElems = sim.state.collectedElements.size;
+    const prevUpgradesLen = sim.state.pendingUpgradeChoices.length;
+    const prevNearby = sim.state.nearbyLab?.type || null;
+    const prevHeroOpen = sim.state.showHeroSelect;
+    const prevBanner = sim.state.bannerAnnouncement;
+
+    sim.step(dtMs, nowWall);
+
+    renderWorld(worldCtx, viewW, viewH, sim.state, ts);
+    if (sim.state.phase === 'PLAYING') {
+      renderRadarMap(minimapCtx, minimapCanvas.width, minimapCanvas.height, sim.state, false);
+    }
+
+    hudTickAcc += dtMs;
+    const importantChange =
+      prevPhase !== sim.state.phase ||
+      prevKills !== sim.state.enemiesDefeated ||
+      prevWave !== sim.state.waveNumber ||
+      prevElems !== sim.state.collectedElements.size ||
+      prevUpgradesLen !== sim.state.pendingUpgradeChoices.length ||
+      prevNearby !== (sim.state.nearbyLab?.type || null) ||
+      prevHeroOpen !== sim.state.showHeroSelect ||
+      prevBanner !== sim.state.bannerAnnouncement;
+
+    if (importantChange || hudTickAcc >= 110) {
+      hudTickAcc = 0;
+      syncAllDom();
+    }
+
+    requestAnimationFrame(frame);
+  }
+
+  requestAnimationFrame(frame);
+}
+
+bootstrap();

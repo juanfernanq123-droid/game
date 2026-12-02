@@ -1,0 +1,253 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import { ALL_ELEMENTS, ELEMENTS_BY_SYMBOL } from '../js/elements.js';
+import { balanceEquation, calculateMolarMass } from '../js/chemistry.js';
+import { maxAtomicNumberForBossTier, PLAYER_SPAWN_X, PLAYER_SPAWN_Y } from '../js/constants.js';
+import { GameSimulation } from '../js/gameEngine.js';
+
+test('ALL_ELEMENTS contains 118 valid periodic elements with valences, oxidation states, and neutrons', () => {
+  assert.equal(ALL_ELEMENTS.length, 118);
+  const atomicNums = new Set();
+  for (const el of ALL_ELEMENTS) {
+    assert.ok(!atomicNums.has(el.atomicNumber), `Duplicate atomicNumber ${el.atomicNumber}`);
+    atomicNums.add(el.atomicNumber);
+    assert.ok(el.atomicNumber >= 1 && el.atomicNumber <= 118);
+    assert.ok(el.symbol.length > 0);
+    assert.ok(el.valences.length > 0, `Missing valences on ${el.symbol}`);
+    assert.ok(el.oxidationStates.length > 0, `Missing oxidationStates on ${el.symbol}`);
+    assert.equal(el.protons, el.atomicNumber);
+    assert.equal(el.electrons, el.atomicNumber);
+    assert.ok(el.neutrons >= 0);
+  }
+  assert.equal(ELEMENTS_BY_SYMBOL.get('Fe')?.atomicNumber, 26);
+  assert.equal(ELEMENTS_BY_SYMBOL.get('Og')?.atomicNumber, 118);
+});
+
+test('balanceEquation balances complex stoichiometry and rejects mismatched elements', () => {
+  const res1 = balanceEquation('Al2(SO4)3 + Ca(OH)2 -> Al(OH)3 + CaSO4');
+  assert.equal(res1.ok, true);
+  assert.deepEqual(res1.result.reactants.map((t) => t.coefficient), [1, 3]);
+  assert.deepEqual(res1.result.products.map((t) => t.coefficient), [2, 3]);
+
+  const res2 = balanceEquation('C3H8 + O2 -> CO2 + H2O');
+  assert.equal(res2.ok, true);
+  assert.deepEqual(res2.result.reactants.map((t) => t.coefficient), [1, 5]);
+  assert.deepEqual(res2.result.products.map((t) => t.coefficient), [3, 4]);
+
+  const bad = balanceEquation('H2 + O2 -> Fe2O3');
+  assert.equal(bad.ok, false);
+});
+
+test('calculateMolarMass computes water molar mass accurately', () => {
+  const res = calculateMolarMass('H2O');
+  assert.ok(res);
+  assert.ok(Math.abs(res.totalMolarMass - 18.015) < 0.02, `Expected ~18.015, got ${res.totalMolarMass}`);
+});
+
+test('GameSimulation spawns zombies at safe distance >= 700px from player', () => {
+  const sim = new GameSimulation();
+  sim.startMission();
+  assert.ok(sim.state.enemies.length > 0);
+  for (const e of sim.state.enemies) {
+    const dist = Math.hypot(e.x - PLAYER_SPAWN_X, e.y - PLAYER_SPAWN_Y);
+    assert.ok(dist >= 700, `Zombie spawned too close: ${dist}`);
+  }
+});
+
+test('GameSimulation auto-pauses when settings or isolated lab are open and resumes on close', () => {
+  const tracks = [];
+  const sim = new GameSimulation({ onTrackModeChange: (m) => tracks.push(m) });
+  sim.startMission();
+  assert.equal(sim.isPaused(), false);
+
+  sim.setMoveKey('D', true);
+  const startX = sim.state.player.x;
+  sim.step(30, 1000);
+  assert.ok(sim.state.player.x > startX);
+
+  // Open settings -> auto-pause
+  sim.toggleSettings(true);
+  assert.equal(sim.isPaused(), true);
+  const pausedX = sim.state.player.x;
+  sim.setMoveKey('D', true);
+  sim.step(30, 1030);
+  assert.equal(sim.state.player.x, pausedX);
+  assert.equal(tracks.at(-1), 'SILENT');
+
+  // Close settings -> resumes
+  sim.toggleSettings(false);
+  assert.equal(sim.isPaused(), false);
+
+  // Open lab -> auto-pause
+  sim.state.nearbyLab = sim.state.labs[0];
+  assert.equal(sim.interactWithNearbyLab(), true);
+  assert.equal(sim.state.activeLab, sim.state.labs[0].type);
+  assert.equal(sim.isPaused(), true);
+  sim.closeActiveLab();
+  assert.equal(sim.isPaused(), false);
+});
+
+test('Dalton boss shield absorbs damage until broken, then allows HP damage and recharges after 8.5s', () => {
+  let now = 1000;
+  const sim = new GameSimulation({ nowFn: () => now });
+  sim.startMission();
+  sim.state.waveNumber = 10;
+  sim.state.waveRemainingToSpawn = 0;
+
+  const dalton = sim.spawnBoss('DALTON', sim.state.player.x + 200, sim.state.player.y, 10);
+  dalton.x = sim.state.player.x + 260;
+  dalton.y = sim.state.player.y;
+  dalton.shootCooldownMs = 999999; // Keep fight clean for shield unit test
+  sim.state.enemies = [dalton];
+
+  assert.equal(dalton.forceFieldActive, true);
+  assert.equal(dalton.forceFieldHp, 520);
+  const initialHp = dalton.hp;
+
+  // Fire bullet straight into Dalton's active shield
+  sim.state.projectiles.push({
+    id: 9001,
+    x: dalton.x - 10,
+    y: dalton.y,
+    vx: 600,
+    vy: 0,
+    fromPlayer: true,
+    damage: 300,
+    color: '#00E5FF',
+    radius: 8,
+    lifeMs: 500,
+    kind: 'STANDARD',
+  });
+  now += 20;
+  sim.step(20, now);
+
+  let bossAfterFirstHit = sim.state.enemies.find((e) => e.bossKind === 'DALTON');
+  assert.equal(bossAfterFirstHit.forceFieldActive, true);
+  assert.equal(bossAfterFirstHit.forceFieldHp, 220);
+  assert.equal(bossAfterFirstHit.hp, initialHp, 'HP must not drop while Dalton shield is active');
+
+  // Break shield with second hit
+  sim.state.projectiles.push({
+    id: 9002,
+    x: bossAfterFirstHit.x - 10,
+    y: bossAfterFirstHit.y,
+    vx: 600,
+    vy: 0,
+    fromPlayer: true,
+    damage: 250,
+    color: '#00E5FF',
+    radius: 8,
+    lifeMs: 500,
+    kind: 'STANDARD',
+  });
+  now += 20;
+  sim.step(20, now);
+
+  let bossBroken = sim.state.enemies.find((e) => e.bossKind === 'DALTON');
+  assert.equal(bossBroken.forceFieldActive, false);
+  assert.equal(bossBroken.forceFieldHp, 0);
+  assert.ok(bossBroken.shieldRechargeMs > 8400);
+  assert.equal(bossBroken.hp, initialHp, 'Breaking hit breaks shield without bypassing it');
+
+  // Hit while shield is broken -> damages Dalton HP
+  sim.state.projectiles.push({
+    id: 9003,
+    x: bossBroken.x - 10,
+    y: bossBroken.y,
+    vx: 600,
+    vy: 0,
+    fromPlayer: true,
+    damage: 400,
+    color: '#00E5FF',
+    radius: 8,
+    lifeMs: 500,
+    kind: 'STANDARD',
+  });
+  now += 20;
+  sim.step(20, now);
+  let bossDamaged = sim.state.enemies.find((e) => e.bossKind === 'DALTON');
+  assert.equal(bossDamaged.hp, initialHp - 400);
+
+  // Step 8.5s without killing -> shield reactivates
+  for (let i = 0; i < 200; i++) {
+    bossDamaged.shootCooldownMs = 999999;
+    sim.state.player.hp = 100;
+    now += 45;
+    sim.step(45, now);
+    bossDamaged = sim.state.enemies.find((e) => e.bossKind === 'DALTON');
+    if (bossDamaged.forceFieldActive) break;
+  }
+  assert.equal(bossDamaged.forceFieldActive, true);
+  assert.equal(bossDamaged.forceFieldHp, 520);
+});
+
+test('Defeating Dalton unlocks DALTON hero, expands element cap 20 -> 54, and advances boss checkpoint', () => {
+  let now = 1000;
+  const sim = new GameSimulation({ nowFn: () => now });
+  sim.startMission();
+  sim.state.waveNumber = 10;
+  sim.state.waveRemainingToSpawn = 0;
+  assert.equal(sim.getCheckpointWave(), 1);
+  assert.equal(maxAtomicNumberForBossTier(sim.state.bossesDefeatedCount), 20);
+
+  const dalton = sim.spawnBoss('DALTON', sim.state.player.x + 150, sim.state.player.y, 10);
+  dalton.x = sim.state.player.x + 220;
+  dalton.y = sim.state.player.y;
+  dalton.forceFieldActive = false;
+  dalton.forceFieldHp = 0;
+  dalton.shieldRechargeMs = 8500;
+  dalton.hp = 100;
+  sim.state.enemies = [dalton];
+
+  sim.state.projectiles.push({
+    id: 9100,
+    x: dalton.x - 10,
+    y: dalton.y,
+    vx: 600,
+    vy: 0,
+    fromPlayer: true,
+    damage: 150,
+    color: '#00E5FF',
+    radius: 8,
+    lifeMs: 500,
+    kind: 'STANDARD',
+  });
+  now += 20;
+  sim.step(20, now);
+
+  assert.equal(sim.state.bossesDefeatedCount, 1);
+  assert.equal(sim.state.lastClearedBossWave, 10);
+  assert.equal(sim.state.unlockedBossHeroes.has('DALTON'), true);
+  assert.equal(sim.state.showHeroSelect, true);
+  assert.equal(maxAtomicNumberForBossTier(sim.state.bossesDefeatedCount), 54);
+  assert.equal(sim.getCheckpointWave(), 11);
+
+  assert.equal(sim.selectPlayableHero('DALTON'), true);
+  assert.equal(sim.state.player.hero, 'DALTON');
+  assert.equal(sim.selectPlayableHero('SCHRODINGER'), false);
+});
+
+test('pickUndiscoveredElement enforces atomic number tier cap and prevents duplicates', () => {
+  const sim = new GameSimulation();
+  const tier0Cap = maxAtomicNumberForBossTier(0);
+  assert.equal(tier0Cap, 20);
+
+  const collected = new Set();
+  for (let i = 0; i < 20; i++) {
+    const sym = sim.pickUndiscoveredElement(collected, tier0Cap);
+    assert.ok(sym, `Expected element at index ${i}`);
+    assert.ok(!collected.has(sym), `Duplicate element ${sym} returned`);
+    const el = ELEMENTS_BY_SYMBOL.get(sym);
+    assert.ok(el.atomicNumber <= tier0Cap, `Element ${sym} Z=${el.atomicNumber} exceeded cap ${tier0Cap}`);
+    collected.add(sym);
+  }
+
+  // All Z 1..20 collected -> returns null until Dalton defeated
+  assert.equal(sim.pickUndiscoveredElement(collected, tier0Cap), null);
+
+  // After defeating Dalton (Z <= 54), new element drops become available
+  const postDalton = sim.pickUndiscoveredElement(collected, maxAtomicNumberForBossTier(1));
+  assert.ok(postDalton);
+  assert.ok(ELEMENTS_BY_SYMBOL.get(postDalton).atomicNumber <= 54);
+});
