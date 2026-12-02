@@ -10,6 +10,7 @@ import {
   serializeUpgradeCard,
 } from './gameEngine.js';
 import {
+  computeCameraView,
   renderRadarMap,
   renderWorld,
 } from './renderer.js';
@@ -49,11 +50,20 @@ function registerServiceWorker() {
   }
 }
 
+function detectDefaultDeviceMode() {
+  const coarse = typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+  const touchSmall = ('ontouchstart' in window || navigator.maxTouchPoints > 0) && Math.min(window.innerWidth, window.innerHeight) < 960;
+  return coarse || touchSmall ? 'CELULAR' : 'PC';
+}
+
 async function bootstrap() {
   installIosAntiZoomGuards();
   registerServiceWorker();
 
   const savedSettings = loadLocalSettings();
+  if (!savedSettings.controlMode) {
+    savedSettings.controlMode = detectDefaultDeviceMode();
+  }
   const audioEngine = new GameAudioEngine();
   audioEngine.musicEnabled = savedSettings.musicEnabled ?? true;
   audioEngine.musicVolume = Number(savedSettings.musicVolume ?? 0.65);
@@ -152,6 +162,13 @@ async function bootstrap() {
   let viewH = window.innerHeight;
   let orientationDismissed = false;
 
+  function updateOrientationHint() {
+    const hint = $('orientation-hint');
+    const isPortraitMobile = viewH > viewW && ('ontouchstart' in window || navigator.maxTouchPoints > 0);
+    const allowed = sim.settings.controlMode === 'CELULAR' && sim.settings.mobileShowOrientationTip;
+    hint.classList.toggle('hidden', !isPortraitMobile || orientationDismissed || !allowed);
+  }
+
   function resizeCanvases() {
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     viewW = window.innerWidth;
@@ -159,16 +176,43 @@ async function bootstrap() {
     worldCanvas.width = Math.floor(viewW * dpr);
     worldCanvas.height = Math.floor(viewH * dpr);
     worldCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-    const hint = $('orientation-hint');
-    const isPortraitMobile = viewH > viewW && ('ontouchstart' in window || navigator.maxTouchPoints > 0);
-    hint.classList.toggle('hidden', !isPortraitMobile || orientationDismissed);
+    updateOrientationHint();
   }
   window.addEventListener('resize', resizeCanvases);
   resizeCanvases();
   $('btn-dismiss-orientation').addEventListener('click', () => {
     orientationDismissed = true;
     $('orientation-hint').classList.add('hidden');
+  });
+
+  // PC Mouse Aim & Click-to-fire
+  let mouseScreen = null;
+  let mousePointerDown = false;
+  worldCanvas.addEventListener('mousemove', (e) => {
+    const rect = worldCanvas.getBoundingClientRect();
+    mouseScreen = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  });
+  worldCanvas.addEventListener('mouseleave', () => {
+    mouseScreen = null;
+    if (mousePointerDown) {
+      mousePointerDown = false;
+      sim.setFiring(false);
+    }
+  });
+  worldCanvas.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
+    if (sim.settings.controlMode !== 'PC' || sim.settings.pcAimMode !== 'MOUSE' || sim.isPaused()) return;
+    unlockAudioOnce();
+    const rect = worldCanvas.getBoundingClientRect();
+    mouseScreen = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    mousePointerDown = true;
+    sim.setFiring(true);
+  });
+  window.addEventListener('mouseup', (e) => {
+    if (e.button === 0 && mousePointerDown) {
+      mousePointerDown = false;
+      sim.setFiring(false);
+    }
   });
 
   // Multi-touch Joystick (tracks pointerId)
@@ -352,6 +396,69 @@ async function bootstrap() {
     persistSettings();
     syncAllDom();
   });
+  $('rng-mobile-cam-zoom').addEventListener('input', (e) => {
+    sim.settings.mobileCameraZoom = Number(e.target.value);
+    persistSettings();
+    syncAllDom();
+  });
+  $('rng-mobile-hud-scale').addEventListener('input', (e) => {
+    sim.settings.mobileHudScale = Number(e.target.value);
+    persistSettings();
+    syncAllDom();
+  });
+  $('chk-mobile-orientation-tip').addEventListener('change', (e) => {
+    sim.settings.mobileShowOrientationTip = e.target.checked;
+    persistSettings();
+    updateOrientationHint();
+    syncAllDom();
+  });
+  $('rng-pc-cam-zoom').addEventListener('input', (e) => {
+    sim.settings.pcCameraZoom = Number(e.target.value);
+    persistSettings();
+    syncAllDom();
+  });
+  $('rng-pc-hud-scale').addEventListener('input', (e) => {
+    sim.settings.pcHudScale = Number(e.target.value);
+    persistSettings();
+    syncAllDom();
+  });
+  $('btn-pc-aim-auto').addEventListener('click', () => {
+    sim.settings.pcAimMode = 'AUTO';
+    sim.setManualAimAngle(null);
+    persistSettings();
+    syncAllDom();
+  });
+  $('btn-pc-aim-mouse').addEventListener('click', () => {
+    sim.settings.pcAimMode = 'MOUSE';
+    persistSettings();
+    syncAllDom();
+  });
+  $('chk-pc-hints').addEventListener('change', (e) => {
+    sim.settings.pcShowHints = e.target.checked;
+    persistSettings();
+    syncAllDom();
+  });
+
+  document.querySelectorAll('[data-target][data-zoom]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const target = btn.getAttribute('data-target');
+      const val = Number(btn.getAttribute('data-zoom'));
+      if (target === 'pc') sim.settings.pcCameraZoom = val;
+      else sim.settings.mobileCameraZoom = val;
+      persistSettings();
+      syncAllDom();
+    });
+  });
+
+  document.querySelectorAll('[data-briefing-cam]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const val = Number(btn.getAttribute('data-briefing-cam'));
+      if (sim.settings.controlMode === 'PC') sim.settings.pcCameraZoom = val;
+      else sim.settings.mobileCameraZoom = val;
+      persistSettings();
+      syncAllDom();
+    });
+  });
   $('chk-music-enabled').addEventListener('change', (e) => {
     sim.settings.musicEnabled = e.target.checked;
     audioEngine.musicEnabled = e.target.checked;
@@ -418,16 +525,61 @@ async function bootstrap() {
     }
   });
 
+  function describeCamZoom(val) {
+    const pct = Math.round(val * 100);
+    if (val <= 0.85) return `${pct}% (Amplia)`;
+    if (val >= 1.15) return `${pct}% (Cercana)`;
+    return `${pct}% (Óptima)`;
+  }
+
   function syncSettingsPanel() {
     $('tab-settings-controls').classList.toggle('active', settingsTab === 'CONTROLS');
     $('tab-settings-skills').classList.toggle('active', settingsTab === 'SKILLS');
     $('settings-tab-controls').classList.toggle('hidden', settingsTab !== 'CONTROLS');
     $('settings-tab-skills').classList.toggle('hidden', settingsTab !== 'SKILLS');
 
-    $('btn-set-celular').classList.toggle('active', sim.settings.controlMode === 'CELULAR');
-    $('btn-set-pc').classList.toggle('active', sim.settings.controlMode === 'PC');
+    const isPc = sim.settings.controlMode === 'PC';
+    $('btn-set-celular').classList.toggle('active', !isPc);
+    $('btn-set-pc').classList.toggle('active', isPc);
+    $('card-profile-celular').classList.toggle('active-profile', !isPc);
+    $('card-profile-pc').classList.toggle('active-profile', isPc);
+    $('badge-profile-celular').textContent = !isPc ? 'ACTIVO' : 'EN ESPERA';
+    $('badge-profile-pc').textContent = isPc ? 'ACTIVO' : 'EN ESPERA';
+
+    const liveCam = computeCameraView({
+      viewW,
+      viewH,
+      worldWidth: sim.state.worldWidth,
+      worldHeight: sim.state.worldHeight,
+      playerX: sim.state.player.x,
+      playerY: sim.state.player.y,
+      settings: sim.settings,
+    });
+    $('lbl-live-camera-info').textContent = `Vista: ${Math.round(liveCam.viewWorldW)}×${Math.round(liveCam.viewWorldH)}u (${liveCam.cameraZoom.toFixed(2)}x)`;
+
+    $('rng-mobile-cam-zoom').value = String(sim.settings.mobileCameraZoom);
+    $('lbl-mobile-cam-zoom').textContent = describeCamZoom(sim.settings.mobileCameraZoom);
     $('rng-btn-scale').value = String(sim.settings.buttonScale);
     $('lbl-btn-scale').textContent = `${Math.round(sim.settings.buttonScale * 100)}%`;
+    $('rng-mobile-hud-scale').value = String(sim.settings.mobileHudScale);
+    $('lbl-mobile-hud-scale').textContent = `${Math.round(sim.settings.mobileHudScale * 100)}%`;
+    $('chk-mobile-orientation-tip').checked = sim.settings.mobileShowOrientationTip;
+
+    $('rng-pc-cam-zoom').value = String(sim.settings.pcCameraZoom);
+    $('lbl-pc-cam-zoom').textContent = describeCamZoom(sim.settings.pcCameraZoom);
+    $('rng-pc-hud-scale').value = String(sim.settings.pcHudScale);
+    $('lbl-pc-hud-scale').textContent = `${Math.round(sim.settings.pcHudScale * 100)}%`;
+    $('btn-pc-aim-auto').classList.toggle('active', sim.settings.pcAimMode === 'AUTO');
+    $('btn-pc-aim-mouse').classList.toggle('active', sim.settings.pcAimMode === 'MOUSE');
+    $('chk-pc-hints').checked = sim.settings.pcShowHints;
+
+    document.querySelectorAll('[data-target][data-zoom]').forEach((btn) => {
+      const target = btn.getAttribute('data-target');
+      const val = Number(btn.getAttribute('data-zoom'));
+      const current = target === 'pc' ? sim.settings.pcCameraZoom : sim.settings.mobileCameraZoom;
+      btn.classList.toggle('active', Math.abs(current - val) < 0.04);
+    });
+
     $('chk-music-enabled').checked = sim.settings.musicEnabled;
     $('rng-music-vol').value = String(sim.settings.musicVolume);
     $('lbl-music-vol').textContent = `${Math.round(sim.settings.musicVolume * 100)}%`;
@@ -705,10 +857,18 @@ async function bootstrap() {
 
       // Control mode scaling & visibility
       const isCel = sim.settings.controlMode === 'CELULAR';
+      const hudScale = isCel ? sim.settings.mobileHudScale : sim.settings.pcHudScale;
+      $('hud-overlay').style.setProperty('--hud-scale', String(hudScale));
       const scale = sim.settings.buttonScale;
       joyZone.classList.toggle('hidden', !isCel);
       fireBtn.classList.toggle('hidden', !isCel);
-      $('pc-controls-hint').classList.toggle('hidden', isCel);
+      const hintsEl = $('pc-controls-hint');
+      hintsEl.classList.toggle('hidden', isCel || !sim.settings.pcShowHints);
+      if (!isCel) {
+        hintsEl.textContent = sim.settings.pcAimMode === 'MOUSE'
+          ? 'PC: [A W S D] Mover • [Ratón/Clic] Apuntar y Disparar • [E] Lab • [M] Mapa'
+          : 'PC: [A W S D] Mover • [ESPACIO] Disparar (Auto) • [E] Lab • [M] Mapa';
+      }
       joyZone.style.transform = `scale(${scale})`;
       fireBtn.style.transform = `scale(${scale})`;
       $('fire-btn-label').textContent = p.weapon === 'PISTOL' ? 'FUEGO' : 'RAFAGA';
@@ -739,6 +899,8 @@ async function bootstrap() {
       }
     }
 
+    updateOrientationHint();
+
     // Briefing Modal
     const showBriefing = st.phase === 'BRIEFING' && !st.showRegistry && !st.showSettings && !st.showHeroSelect;
     $('briefing-modal').classList.toggle('hidden', !showBriefing);
@@ -746,8 +908,16 @@ async function bootstrap() {
       $('briefing-tier-label').textContent = bossTierDescription(st.bossesDefeatedCount);
       $('cloud-status-badge').textContent = cloud.getActiveUserLabel();
       $('btn-google-signin').classList.toggle('hidden', !(cloud.mode === 'firebase' && !cloud.currentUser));
-      $('btn-mode-celular').classList.toggle('active', sim.settings.controlMode === 'CELULAR');
-      $('btn-mode-pc').classList.toggle('active', sim.settings.controlMode === 'PC');
+      const isPc = sim.settings.controlMode === 'PC';
+      $('btn-mode-celular').classList.toggle('active', !isPc);
+      $('btn-mode-pc').classList.toggle('active', isPc);
+      const activeCam = isPc ? sim.settings.pcCameraZoom : sim.settings.mobileCameraZoom;
+      $('lbl-briefing-cam-mode').textContent = isPc ? 'PC' : 'CELULAR';
+      $('lbl-briefing-cam-val').textContent = describeCamZoom(activeCam);
+      document.querySelectorAll('[data-briefing-cam]').forEach((btn) => {
+        const val = Number(btn.getAttribute('data-briefing-cam'));
+        btn.classList.toggle('active', Math.abs(activeCam - val) < 0.04);
+      });
 
       $('briefing-saved-box').classList.toggle('hidden', !st.hasSavedProgress);
       $('briefing-desc').classList.toggle('hidden', st.hasSavedProgress);
@@ -828,9 +998,26 @@ async function bootstrap() {
     const prevHeroOpen = sim.state.showHeroSelect;
     const prevBanner = sim.state.bannerAnnouncement;
 
+    if (sim.settings.controlMode === 'PC' && sim.settings.pcAimMode === 'MOUSE' && mouseScreen) {
+      const cam = computeCameraView({
+        viewW,
+        viewH,
+        worldWidth: sim.state.worldWidth,
+        worldHeight: sim.state.worldHeight,
+        playerX: sim.state.player.x,
+        playerY: sim.state.player.y,
+        settings: sim.settings,
+      });
+      const worldMouseX = cam.camX + mouseScreen.x / cam.cameraZoom;
+      const worldMouseY = cam.camY + mouseScreen.y / cam.cameraZoom;
+      sim.setManualAimAngle(Math.atan2(worldMouseY - sim.state.player.y, worldMouseX - sim.state.player.x));
+    } else {
+      sim.setManualAimAngle(null);
+    }
+
     sim.step(dtMs, nowWall);
 
-    renderWorld(worldCtx, viewW, viewH, sim.state, ts);
+    renderWorld(worldCtx, viewW, viewH, sim.state, ts, sim.settings, { mouseScreen });
     if (sim.state.phase === 'PLAYING') {
       renderRadarMap(minimapCtx, minimapCanvas.width, minimapCanvas.height, sim.state, false);
     }

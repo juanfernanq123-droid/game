@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 
 import { ALL_ELEMENTS, ELEMENTS_BY_SYMBOL } from '../js/elements.js';
 import { balanceEquation, calculateMolarMass } from '../js/chemistry.js';
-import { maxAtomicNumberForBossTier, PLAYER_SPAWN_X, PLAYER_SPAWN_Y } from '../js/constants.js';
+import { maxAtomicNumberForBossTier, PLAYER_SPAWN_X, PLAYER_SPAWN_Y, WORLD_WIDTH, WORLD_HEIGHT } from '../js/constants.js';
 import { GameSimulation } from '../js/gameEngine.js';
+import { computeCameraView } from '../js/renderer.js';
 
 test('ALL_ELEMENTS contains 118 valid periodic elements with valences, oxidation states, and neutrons', () => {
   assert.equal(ALL_ELEMENTS.length, 118);
@@ -251,3 +252,98 @@ test('pickUndiscoveredElement enforces atomic number tier cap and prevents dupli
   assert.ok(postDalton);
   assert.ok(ELEMENTS_BY_SYMBOL.get(postDalton).atomicNumber <= 54);
 });
+
+test('computeCameraView frames Celular and PC independently for optimal battlefield visibility', () => {
+  // iPhone 14 landscape: 844 x 390
+  const iphoneDefault = computeCameraView({
+    viewW: 844,
+    viewH: 390,
+    worldWidth: WORLD_WIDTH,
+    worldHeight: WORLD_HEIGHT,
+    playerX: PLAYER_SPAWN_X,
+    playerY: PLAYER_SPAWN_Y,
+    settings: { controlMode: 'CELULAR', mobileCameraZoom: 1.0, pcCameraZoom: 0.75 },
+  });
+  assert.ok(iphoneDefault.cameraZoom < 0.7, 'Mobile landscape must zoom out to avoid cramped 390px view');
+  assert.ok(iphoneDefault.viewWorldH >= 640 && iphoneDefault.viewWorldW >= 1280);
+
+  // Changing pcCameraZoom does NOT alter CELULAR framing
+  const iphoneChangedPc = computeCameraView({
+    viewW: 844,
+    viewH: 390,
+    worldWidth: WORLD_WIDTH,
+    worldHeight: WORLD_HEIGHT,
+    playerX: PLAYER_SPAWN_X,
+    playerY: PLAYER_SPAWN_Y,
+    settings: { controlMode: 'CELULAR', mobileCameraZoom: 1.0, pcCameraZoom: 1.45 },
+  });
+  assert.equal(iphoneChangedPc.cameraZoom, iphoneDefault.cameraZoom);
+
+  // Changing mobileCameraZoom widens/narrows mobile field of view
+  const iphoneWide = computeCameraView({
+    viewW: 844,
+    viewH: 390,
+    worldWidth: WORLD_WIDTH,
+    worldHeight: WORLD_HEIGHT,
+    playerX: PLAYER_SPAWN_X,
+    playerY: PLAYER_SPAWN_Y,
+    settings: { controlMode: 'CELULAR', mobileCameraZoom: 0.78 },
+  });
+  assert.ok(iphoneWide.viewWorldW > iphoneDefault.viewWorldW);
+
+  // PC 1920x1080 vs 1280x720 maintain consistent world coverage at 1.0x
+  const pc1080 = computeCameraView({
+    viewW: 1920,
+    viewH: 1080,
+    worldWidth: WORLD_WIDTH,
+    worldHeight: WORLD_HEIGHT,
+    playerX: PLAYER_SPAWN_X,
+    playerY: PLAYER_SPAWN_Y,
+    settings: { controlMode: 'PC', pcCameraZoom: 1.0, mobileCameraZoom: 1.3 },
+  });
+  const pc720 = computeCameraView({
+    viewW: 1280,
+    viewH: 720,
+    worldWidth: WORLD_WIDTH,
+    worldHeight: WORLD_HEIGHT,
+    playerX: PLAYER_SPAWN_X,
+    playerY: PLAYER_SPAWN_Y,
+    settings: { controlMode: 'PC', pcCameraZoom: 1.0, mobileCameraZoom: 0.7 },
+  });
+  assert.ok(Math.abs(pc1080.viewWorldH - 880) < 15);
+  assert.ok(Math.abs(pc720.viewWorldH - 880) < 15);
+
+  const pcWide = computeCameraView({
+    viewW: 1920,
+    viewH: 1080,
+    worldWidth: WORLD_WIDTH,
+    worldHeight: WORLD_HEIGHT,
+    playerX: PLAYER_SPAWN_X,
+    playerY: PLAYER_SPAWN_Y,
+    settings: { controlMode: 'PC', pcCameraZoom: 0.75 },
+  });
+  assert.ok(pcWide.viewWorldW > pc1080.viewWorldW);
+});
+
+test('GameSimulation uses manual mouse aim only in PC MOUSE mode and auto-aims in CELULAR', () => {
+  const sim = new GameSimulation({
+    initialSettings: { controlMode: 'PC', pcAimMode: 'MOUSE' },
+  });
+  sim.startMission();
+  // Put an enemy to the right (angle 0)
+  sim.state.enemies = [{
+    ...sim.spawnSingleZombieForWave(1, PLAYER_SPAWN_X, PLAYER_SPAWN_Y),
+    x: PLAYER_SPAWN_X + 200,
+    y: PLAYER_SPAWN_Y,
+  }];
+  // Point mouse straight down (PI / 2)
+  sim.setManualAimAngle(Math.PI / 2);
+  sim.step(16, 1000);
+  assert.ok(Math.abs(sim.state.player.aimAngleRad - Math.PI / 2) < 0.01);
+
+  // Switch to CELULAR -> ignores manualAimAngleRad and auto-aims enemy at angle 0
+  sim.settings.controlMode = 'CELULAR';
+  sim.step(16, 1016);
+  assert.ok(Math.abs(sim.state.player.aimAngleRad) < 0.01);
+});
+

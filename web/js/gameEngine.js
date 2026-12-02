@@ -116,6 +116,7 @@ export class GameSimulation {
     this.pressedKeys = new Set();
     this.joystickVec = { x: 0, y: 0 };
     this.isFiringHeld = false;
+    this.manualAimAngleRad = null;
     this.lastShotTimeMs = 0;
     this.bannerClearAtMs = 0;
     this.streamSpawnTimerMs = 0;
@@ -127,6 +128,13 @@ export class GameSimulation {
       sfxEnabled: initialSettings.sfxEnabled ?? true,
       sfxVolume: clamp(Number(initialSettings.sfxVolume ?? 0.75), 0, 1),
       buttonScale: clamp(Number(initialSettings.buttonScale ?? 1.0), 0.7, 1.5),
+      pcCameraZoom: clamp(Number(initialSettings.pcCameraZoom ?? 1.0), 0.60, 1.50),
+      mobileCameraZoom: clamp(Number(initialSettings.mobileCameraZoom ?? 1.0), 0.70, 1.40),
+      pcHudScale: clamp(Number(initialSettings.pcHudScale ?? 1.0), 0.80, 1.25),
+      mobileHudScale: clamp(Number(initialSettings.mobileHudScale ?? 0.90), 0.75, 1.15),
+      pcAimMode: initialSettings.pcAimMode === 'MOUSE' ? 'MOUSE' : 'AUTO',
+      pcShowHints: initialSettings.pcShowHints ?? true,
+      mobileShowOrientationTip: initialSettings.mobileShowOrientationTip ?? true,
     };
 
     this.state = this._createInitialState('BRIEFING');
@@ -397,6 +405,10 @@ export class GameSimulation {
 
   setFiring(firing) {
     this.isFiringHeld = Boolean(firing);
+  }
+
+  setManualAimAngle(angleRad) {
+    this.manualAimAngleRad = typeof angleRad === 'number' && Number.isFinite(angleRad) ? angleRad : null;
   }
 
   startMission() {
@@ -880,11 +892,18 @@ export class GameSimulation {
       }
     }
 
-    const aimAngle = nearestEnemy
-      ? Math.atan2(nearestEnemy.y - player.y, nearestEnemy.x - player.x)
-      : inputMag > 0.1
-        ? Math.atan2(dy, dx)
-        : player.facingRight ? 0 : Math.PI;
+    const useMouseAim =
+      this.settings.controlMode === 'PC' &&
+      this.settings.pcAimMode === 'MOUSE' &&
+      this.manualAimAngleRad !== null;
+
+    const aimAngle = useMouseAim
+      ? this.manualAimAngleRad
+      : nearestEnemy
+        ? Math.atan2(nearestEnemy.y - player.y, nearestEnemy.x - player.x)
+        : inputMag > 0.1
+          ? Math.atan2(dy, dx)
+          : player.facingRight ? 0 : Math.PI;
 
     player.aimAngleRad = aimAngle;
     player.facingRight = Math.cos(aimAngle) >= 0;

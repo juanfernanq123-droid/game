@@ -101,6 +101,7 @@ button {
 
 /* HUD Layer */
 .hud-layer {
+  --hud-scale: 1;
   position: absolute;
   inset: 0;
   pointer-events: none;
@@ -126,6 +127,8 @@ button {
   align-items: flex-start;
   gap: 8px;
   pointer-events: auto;
+  transform: scale(var(--hud-scale));
+  transform-origin: top left;
 }
 
 .hud-status-card {
@@ -167,6 +170,8 @@ button {
   align-items: center;
   gap: 6px;
   max-width: 340px;
+  transform: scale(var(--hud-scale));
+  transform-origin: top center;
 }
 
 .boss-banner {
@@ -202,6 +207,8 @@ button {
   flex-direction: column;
   align-items: center;
   gap: 2px;
+  transform: scale(var(--hud-scale));
+  transform-origin: top right;
 }
 
 #minimap-canvas {
@@ -937,6 +944,52 @@ button {
   max-width: 92vw;
 }
 
+/* Camera Presets & Device Profile Cards */
+.preset-block {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.preset-row {
+  display: flex;
+  gap: 6px;
+}
+.preset-btn {
+  flex: 1;
+  min-height: 36px;
+  border-radius: 9px;
+  background: var(--elevated);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-size: 0.74rem;
+  font-weight: 800;
+  padding: 5px 8px;
+}
+.preset-btn.active {
+  background: rgba(0, 229, 255, 0.16);
+  border-color: var(--cyan);
+  color: var(--cyan);
+}
+.profile-card {
+  transition: border-color 0.2s, background 0.2s;
+}
+.profile-card.active-profile {
+  border-color: var(--emerald);
+  background: rgba(0, 230, 118, 0.06);
+}
+.profile-badge {
+  font-size: 0.66rem;
+  font-weight: 900;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--elevated);
+  color: var(--text-muted);
+}
+.profile-card.active-profile .profile-badge {
+  background: var(--emerald);
+  color: var(--bg-dark);
+}
+
 /* Portrait compact screen fallback */
 @media (max-width: 680px) {
   .briefing-panel { flex-direction: column; }
@@ -944,4 +997,19 @@ button {
   .fullmap-body { flex-direction: column; }
   .heroes-grid { grid-template-columns: 1fr; }
   .upgrade-cards-grid { grid-template-columns: 1fr; }
+  .hud-status-card { width: 175px; padding: 6px 8px; font-size: 0.76rem; }
+  #minimap-canvas { width: 92px; height: 60px; }
 }
+
+/* Landscape mobile (iPhone horizontal) compact layout */
+@media (max-height: 480px) and (max-width: 960px) {
+  .hud-status-card { width: 184px; padding: 6px 8px; font-size: 0.74rem; gap: 2px; }
+  .hud-pill-btn { padding: 4px 8px; font-size: 0.68rem; min-height: 26px; }
+  #minimap-canvas { width: 96px; height: 62px; }
+  .joystick-base { width: 110px; height: 110px; }
+  .joystick-knob { width: 46px; height: 46px; }
+  .fire-btn { width: 74px; height: 74px; }
+  .modal-panel { padding: 12px; gap: 8px; }
+  .briefing-banner { height: 96px; }
+}
+

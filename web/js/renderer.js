@@ -21,12 +21,69 @@ function drawCircle(ctx, x, y, r) {
   ctx.arc(x, y, r, 0, Math.PI * 2);
 }
 
-export function renderWorld(ctx, viewW, viewH, state, nowMs) {
+export function computeCameraView({
+  viewW,
+  viewH,
+  worldWidth,
+  worldHeight,
+  playerX,
+  playerY,
+  settings = {},
+}) {
+  const mode = settings.controlMode === 'PC' ? 'PC' : 'CELULAR';
+  const safeW = Math.max(1, viewW);
+  const safeH = Math.max(1, viewH);
+  const isPortrait = safeH > safeW;
+
+  let baseScale = 1;
+  let userZoom = 1;
+  if (mode === 'PC') {
+    baseScale = clamp(Math.min(safeW / 1480, safeH / 880), 0.72, 1.45);
+    userZoom = clamp(Number(settings.pcCameraZoom ?? 1.0), 0.60, 1.50);
+  } else {
+    const targetW = isPortrait ? 780 : 1280;
+    const targetH = isPortrait ? 920 : 660;
+    baseScale = clamp(Math.min(safeW / targetW, safeH / targetH), 0.48, 1.08);
+    userZoom = clamp(Number(settings.mobileCameraZoom ?? 1.0), 0.70, 1.40);
+  }
+
+  const cameraZoom = clamp(baseScale * userZoom, 0.36, 2.0);
+  const viewWorldW = safeW / cameraZoom;
+  const viewWorldH = safeH / cameraZoom;
+
+  const camX = viewWorldW >= worldWidth
+    ? -(viewWorldW - worldWidth) / 2
+    : clamp(playerX - viewWorldW / 2, 0, worldWidth - viewWorldW);
+  const camY = viewWorldH >= worldHeight
+    ? -(viewWorldH - worldHeight) / 2
+    : clamp(playerY - viewWorldH / 2, 0, worldHeight - viewWorldH);
+
+  return {
+    mode,
+    baseScale,
+    userZoom,
+    cameraZoom,
+    viewWorldW,
+    viewWorldH,
+    camX,
+    camY,
+  };
+}
+
+export function renderWorld(ctx, viewW, viewH, state, nowMs, settings = {}, uiOptions = {}) {
   if (viewW < 80 || viewH < 60) return;
 
   const pulse = Math.sin(nowMs * 0.006) * 0.5 + 0.5;
-  const camX = clamp(state.player.x - viewW / 2, 0, Math.max(0, state.worldWidth - viewW));
-  const camY = clamp(state.player.y - viewH / 2, 0, Math.max(0, state.worldHeight - viewH));
+  const cam = computeCameraView({
+    viewW,
+    viewH,
+    worldWidth: state.worldWidth,
+    worldHeight: state.worldHeight,
+    playerX: state.player.x,
+    playerY: state.player.y,
+    settings,
+  });
+  const { camX, camY, viewWorldW, viewWorldH, cameraZoom } = cam;
 
   const bgGrad = ctx.createLinearGradient(0, 0, 0, viewH);
   bgGrad.addColorStop(0, '#132217');
@@ -36,14 +93,15 @@ export function renderWorld(ctx, viewW, viewH, state, nowMs) {
   ctx.fillRect(0, 0, viewW, viewH);
 
   ctx.save();
+  ctx.scale(cameraZoom, cameraZoom);
   ctx.translate(-camX, -camY);
 
-  drawJungleTerrainAndTrails(ctx, state, camX, camY, viewW, viewH);
+  drawJungleTerrainAndTrails(ctx, state, camX, camY, viewWorldW, viewWorldH);
 
   for (const dec of state.jungleDecor) {
     if (dec.kind === 'PALM_TREE') continue;
-    if (dec.x < camX - 140 || dec.x > camX + viewW + 140) continue;
-    if (dec.y < camY - 140 || dec.y > camY + viewH + 140) continue;
+    if (dec.x < camX - 140 || dec.x > camX + viewWorldW + 140) continue;
+    if (dec.y < camY - 140 || dec.y > camY + viewWorldH + 140) continue;
     drawJungleDecorItem(ctx, dec, pulse);
   }
 
@@ -53,8 +111,8 @@ export function renderWorld(ctx, viewW, viewH, state, nowMs) {
   }
 
   for (const obs of state.obstacles) {
-    if (obs.x + obs.width < camX - 100 || obs.x - obs.width > camX + viewW + 100) continue;
-    if (obs.y + obs.height < camY - 100 || obs.y - obs.height > camY + viewH + 100) continue;
+    if (obs.x + obs.width < camX - 100 || obs.x - obs.width > camX + viewWorldW + 100) continue;
+    if (obs.y + obs.height < camY - 100 || obs.y - obs.height > camY + viewWorldH + 100) continue;
     drawObstacle(ctx, obs, pulse);
   }
 
@@ -63,8 +121,8 @@ export function renderWorld(ctx, viewW, viewH, state, nowMs) {
   }
 
   for (const enemy of state.enemies) {
-    if (enemy.x < camX - 160 || enemy.x > camX + viewW + 160) continue;
-    if (enemy.y < camY - 160 || enemy.y > camY + viewH + 160) continue;
+    if (enemy.x < camX - 160 || enemy.x > camX + viewWorldW + 160) continue;
+    if (enemy.y < camY - 160 || enemy.y > camY + viewWorldH + 160) continue;
     const isLocked = state.lockedTargetEnemyId === enemy.id;
     drawZombieEnemy(ctx, enemy, isLocked, pulse);
   }
@@ -94,8 +152,8 @@ export function renderWorld(ctx, viewW, viewH, state, nowMs) {
 
   for (const dec of state.jungleDecor) {
     if (dec.kind !== 'PALM_TREE') continue;
-    if (dec.x < camX - 180 || dec.x > camX + viewW + 180) continue;
-    if (dec.y < camY - 180 || dec.y > camY + viewH + 180) continue;
+    if (dec.x < camX - 180 || dec.x > camX + viewWorldW + 180) continue;
+    if (dec.y < camY - 180 || dec.y > camY + viewWorldH + 180) continue;
     drawJungleDecorItem(ctx, dec, pulse);
   }
 
@@ -106,7 +164,38 @@ export function renderWorld(ctx, viewW, viewH, state, nowMs) {
 
   ctx.restore();
 
-  drawLabWaypoints(ctx, state, camX, camY, viewW, viewH);
+  drawLabWaypoints(ctx, state, camX, camY, viewW, viewH, cameraZoom);
+
+  if (
+    settings.controlMode === 'PC' &&
+    settings.pcAimMode === 'MOUSE' &&
+    state.phase === 'PLAYING' &&
+    uiOptions.mouseScreen
+  ) {
+    drawMouseReticle(ctx, uiOptions.mouseScreen.x, uiOptions.mouseScreen.y, pulse);
+  }
+}
+
+function drawMouseReticle(ctx, mx, my, pulse) {
+  ctx.save();
+  ctx.strokeStyle = `rgba(0, 229, 255, ${(0.72 + 0.25 * pulse).toFixed(2)})`;
+  ctx.lineWidth = 2;
+  drawCircle(ctx, mx, my, 12);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(mx - 18, my);
+  ctx.lineTo(mx - 7, my);
+  ctx.moveTo(mx + 7, my);
+  ctx.lineTo(mx + 18, my);
+  ctx.moveTo(mx, my - 18);
+  ctx.lineTo(mx, my - 7);
+  ctx.moveTo(mx, my + 7);
+  ctx.lineTo(mx, my + 18);
+  ctx.stroke();
+  ctx.fillStyle = '#00E5FF';
+  drawCircle(ctx, mx, my, 2.5);
+  ctx.fill();
+  ctx.restore();
 }
 
 function drawJungleTerrainAndTrails(ctx, state, camX, camY, viewW, viewH) {
@@ -936,7 +1025,7 @@ function drawZombieEnemy(ctx, enemy, isLocked, pulse) {
   }
 }
 
-function drawLabWaypoints(ctx, state, camX, camY, viewW, viewH) {
+function drawLabWaypoints(ctx, state, camX, camY, viewW, viewH, cameraZoom = 1) {
   if (viewW < 160 || viewH < 120) return;
   const centerX = viewW / 2;
   const centerY = viewH / 2;
@@ -944,8 +1033,8 @@ function drawLabWaypoints(ctx, state, camX, camY, viewW, viewH) {
   const ringRy = Math.max(70, viewH * 0.36);
 
   for (const lab of state.labs) {
-    const sx = lab.x - camX;
-    const sy = lab.y - camY;
+    const sx = (lab.x - camX) * cameraZoom;
+    const sy = (lab.y - camY) * cameraZoom;
     if (sx >= 40 && sx <= viewW - 40 && sy >= 40 && sy <= viewH - 40) continue;
 
     const angle = Math.atan2(lab.y - state.player.y, lab.x - state.player.x);
