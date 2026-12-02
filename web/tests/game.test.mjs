@@ -18,7 +18,15 @@ import {
   maxAtomicNumberForBossTier,
 } from '../js/constants.js';
 import { GameSimulation } from '../js/gameEngine.js';
-import { computeCameraView } from '../js/renderer.js';
+import {
+  getGrassPatternCanvas,
+  getHeroSurvivorSprite,
+  getPixelBushSprite,
+  getPixelTentSprite,
+  getPixelTreeSprite,
+  getZombiePixelSprite,
+} from '../js/pixelSprites.js';
+import { computeCameraView, renderWorld } from '../js/renderer.js';
 
 test('ALL_ELEMENTS contains 118 valid periodic elements with valences, oxidation states, and neutrons', () => {
   assert.equal(ALL_ELEMENTS.length, 118);
@@ -669,4 +677,77 @@ test('6th Laboratory (LAB ZETA - NOMENCLATURE) defines systematic, stock, and tr
   }
 });
 
+test('pixelSprites and renderWorld execute safely for hero and all 7 zombie types', () => {
+  assert.equal(getHeroSurvivorSprite(0), null);
+  assert.equal(getGrassPatternCanvas(), null);
+  assert.equal(getPixelTreeSprite(), null);
+  assert.equal(getPixelTentSprite(), null);
+  assert.equal(getPixelBushSprite(), null);
+
+  const zombieKinds = [
+    'ZOMBIE_SOLDIER',
+    'TOXIC_ZOMBIE',
+    'SPITTER_ZOMBIE',
+    'FROST_ZOMBIE',
+    'HAZMAT_BOMBER',
+    'KAMIKAZE_ZOMBIE',
+    'ZOMBIE_BRUTE',
+  ];
+  for (const kind of zombieKinds) {
+    assert.equal(getZombiePixelSprite(kind, 0, false), null);
+    assert.equal(getZombiePixelSprite(kind, 1, true), null);
+  }
+
+  const sim = new GameSimulation();
+  sim.startMission();
+  sim.state.enemies = zombieKinds.map((kind, idx) => ({
+    ...sim.spawnSingleZombieForWave(1, PLAYER_SPAWN_X, PLAYER_SPAWN_Y, 0),
+    id: 9900 + idx,
+    kind,
+    faction: 'ZOMBIE',
+    x: PLAYER_SPAWN_X + (idx + 1) * 60,
+    y: PLAYER_SPAWN_Y,
+  }));
+
+  const noop = () => {};
+  const mockCtx = {
+    fillStyle: '',
+    strokeStyle: '',
+    lineWidth: 1,
+    globalAlpha: 1,
+    font: '',
+    textAlign: 'center',
+    textBaseline: 'middle',
+    lineCap: 'butt',
+    lineDashOffset: 0,
+    imageSmoothingEnabled: true,
+    save: noop,
+    restore: noop,
+    scale: noop,
+    translate: noop,
+    rotate: noop,
+    beginPath: noop,
+    closePath: noop,
+    moveTo: noop,
+    lineTo: noop,
+    bezierCurveTo: noop,
+    arc: noop,
+    ellipse: noop,
+    roundRect: noop,
+    rect: noop,
+    fillRect: noop,
+    strokeRect: noop,
+    fill: noop,
+    stroke: noop,
+    setLineDash: noop,
+    drawImage: noop,
+    createPattern: () => null,
+    measureText: (t) => ({ width: String(t).length * 8 }),
+    fillText: noop,
+  };
+
+  assert.doesNotThrow(() => {
+    renderWorld(mockCtx, 1280, 720, sim.state, 1500, { controlMode: 'PC', pcAimMode: 'MOUSE' }, { mouseScreen: { x: 640, y: 360 } });
+  });
+});
 

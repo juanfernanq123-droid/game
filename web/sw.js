@@ -1,4 +1,4 @@
-const CACHE_NAME = 'metalchem-pwa-v1';
+const CACHE_NAME = 'metalchem-pwa-v2';
 
 const APP_SHELL = [
   './',
@@ -15,6 +15,7 @@ const APP_SHELL = [
   './js/chemistry.js',
   './js/audio.js',
   './js/gameEngine.js',
+  './js/pixelSprites.js',
   './js/renderer.js',
   './js/cloudSync.js',
   './js/labsUi.js',

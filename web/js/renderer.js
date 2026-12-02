@@ -6,6 +6,14 @@ import {
   PLAYABLE_HEROES,
   WEAPON_TYPES,
 } from './constants.js';
+import {
+  getGrassPatternCanvas,
+  getHeroSurvivorSprite,
+  getPixelBushSprite,
+  getPixelTentSprite,
+  getPixelTreeSprite,
+  getZombiePixelSprite,
+} from './pixelSprites.js';
 
 function clamp(v, min, max) {
   return Math.max(min, Math.min(max, v));
@@ -103,14 +111,12 @@ export function renderWorld(ctx, viewW, viewH, state, nowMs, settings = {}, uiOp
   const { camX, camY, viewWorldW, viewWorldH, cameraZoom } = cam;
   const styleTheme = HERO_STYLE_THEMES[settings.heroStyle] || HERO_STYLE_THEMES.CLASSIC;
 
-  const bgGrad = ctx.createRadialGradient(viewW * 0.5, viewH * 0.5, 80, viewW * 0.5, viewH * 0.5, Math.max(viewW, viewH) * 0.78);
-  bgGrad.addColorStop(0, '#1B3120');
-  bgGrad.addColorStop(0.6, '#142518');
-  bgGrad.addColorStop(1, '#0D1810');
-  ctx.fillStyle = bgGrad;
+  // Lush 16-bit grassy meadow backdrop matching reference art
+  ctx.fillStyle = '#56A92D';
   ctx.fillRect(0, 0, viewW, viewH);
 
   ctx.save();
+  ctx.imageSmoothingEnabled = false;
   ctx.scale(cameraZoom, cameraZoom);
   ctx.translate(-camX, -camY);
 
@@ -177,10 +183,13 @@ export function renderWorld(ctx, viewW, viewH, state, nowMs, settings = {}, uiOp
 
   drawAmbientSpores(ctx, camX, camY, viewWorldW, viewWorldH, nowMs);
 
-  // Perimeter border
-  ctx.strokeStyle = 'rgba(255, 179, 0, 0.52)';
-  ctx.lineWidth = 8;
-  ctx.strokeRect(16, 16, state.worldWidth - 32, state.worldHeight - 32);
+  // Wooden/stone pixel perimeter border
+  ctx.strokeStyle = '#3B5E25';
+  ctx.lineWidth = 14;
+  ctx.strokeRect(12, 12, state.worldWidth - 24, state.worldHeight - 24);
+  ctx.strokeStyle = '#8C9487';
+  ctx.lineWidth = 5;
+  ctx.strokeRect(18, 18, state.worldWidth - 36, state.worldHeight - 36);
 
   ctx.restore();
 
@@ -235,63 +244,67 @@ function drawMouseReticle(ctx, mx, my, pulse, color = '#00E5FF') {
 }
 
 function drawJungleTerrainAndTrails(ctx, state, camX, camY, viewW, viewH, nowMs) {
-  const tile = 160;
-  const startX = Math.max(0, Math.floor(camX / tile) * tile);
-  const endX = Math.min(state.worldWidth, camX + viewW + tile);
-  const startY = Math.max(0, Math.floor(camY / tile) * tile);
-  const endY = Math.min(state.worldHeight, camY + viewH + tile);
+  const tileCanvas = getGrassPatternCanvas();
+  const drawX = Math.max(0, Math.floor(camX / 256) * 256);
+  const drawY = Math.max(0, Math.floor(camY / 256) * 256);
+  const drawW = Math.min(state.worldWidth, camX + viewW + 256) - drawX;
+  const drawH = Math.min(state.worldHeight, camY + viewH + 256) - drawY;
 
-  ctx.strokeStyle = 'rgba(38, 66, 44, 0.55)';
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  for (let x = startX; x <= endX; x += tile) {
-    ctx.moveTo(x, startY);
-    ctx.lineTo(x, endY);
-  }
-  for (let y = startY; y <= endY; y += tile) {
-    ctx.moveTo(startX, y);
-    ctx.lineTo(endX, y);
-  }
-  ctx.stroke();
-
-  // Grass tufts & subtle moss patches
-  ctx.strokeStyle = '#335D38';
-  ctx.lineWidth = 2.4;
-  ctx.beginPath();
-  for (let gx = startX + 42; gx < endX; gx += tile) {
-    for (let gy = startY + 55; gy < endY; gy += tile) {
-      ctx.moveTo(gx, gy);
-      ctx.lineTo(gx - 6, gy - 10);
-      ctx.moveTo(gx + 3, gy);
-      ctx.lineTo(gx + 8, gy - 9);
-      ctx.moveTo(gx + 10, gy + 2);
-      ctx.lineTo(gx + 15, gy - 6);
+  if (tileCanvas) {
+    const pattern = ctx.createPattern(tileCanvas, 'repeat');
+    if (pattern) {
+      ctx.fillStyle = pattern;
+      ctx.fillRect(drawX, drawY, Math.max(0, drawW), Math.max(0, drawH));
     }
+  } else {
+    ctx.fillStyle = '#63B836';
+    ctx.fillRect(drawX, drawY, Math.max(0, drawW), Math.max(0, drawH));
   }
-  ctx.stroke();
+
+  // Northern stone cliff ridge accent matching reference background top-right
+  if (camY < 180) {
+    ctx.fillStyle = '#7A746E';
+    ctx.fillRect(0, 0, state.worldWidth, 64);
+    ctx.fillStyle = '#9E968E';
+    for (let x = 20; x < state.worldWidth; x += 68) {
+      ctx.fillRect(x, 12, 48, 38);
+    }
+    ctx.fillStyle = '#4B9426';
+    ctx.fillRect(0, 0, state.worldWidth, 18);
+  }
 
   const cx = 1800;
   const cy = 1200;
+
+  // Winding sandy-beige dirt paths connecting central camp/ruins to every laboratory
   for (const lab of state.labs) {
-    ctx.strokeStyle = '#2B291E';
-    ctx.lineWidth = 82;
+    ctx.strokeStyle = '#9D8E55';
+    ctx.lineWidth = 88;
     ctx.lineCap = 'round';
     ctx.beginPath();
     ctx.moveTo(cx, cy);
     ctx.lineTo(lab.x, lab.y);
     ctx.stroke();
 
-    ctx.strokeStyle = '#3A3628';
-    ctx.lineWidth = 56;
+    ctx.strokeStyle = '#D6C78B';
+    ctx.lineWidth = 70;
     ctx.beginPath();
     ctx.moveTo(cx, cy);
     ctx.lineTo(lab.x, lab.y);
     ctx.stroke();
 
+    ctx.strokeStyle = '#E4D8A4';
+    ctx.lineWidth = 34;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(lab.x, lab.y);
+    ctx.stroke();
+
+    // Subtle colored guide dashes along the sandy road
     ctx.save();
-    ctx.globalAlpha = 0.28;
+    ctx.globalAlpha = 0.45;
     ctx.strokeStyle = lab.accentColor;
-    ctx.setLineDash([14, 18]);
+    ctx.setLineDash([12, 22]);
     ctx.lineDashOffset = -(nowMs * 0.03);
     ctx.lineWidth = 3;
     ctx.beginPath();
@@ -302,101 +315,104 @@ function drawJungleTerrainAndTrails(ctx, state, camX, camY, viewW, viewH, nowMs)
   }
   ctx.lineCap = 'butt';
 
-  // Central Helipad Spawn Base
-  ctx.fillStyle = '#232F25';
-  drawCircle(ctx, cx, cy, 126);
+  // Central Ruined Stone Courtyard & Camp Clearing (from meadow ruins reference)
+  ctx.fillStyle = '#8F9689';
+  drawRoundedRect(ctx, cx - 120, cy - 110, 240, 220, 12);
   ctx.fill();
-  ctx.strokeStyle = 'rgba(255, 179, 0, 0.55)';
+  ctx.strokeStyle = '#576057';
   ctx.lineWidth = 4;
-  drawCircle(ctx, cx, cy, 126);
   ctx.stroke();
-  ctx.strokeStyle = 'rgba(0, 230, 118, 0.35)';
-  ctx.lineWidth = 2;
-  drawCircle(ctx, cx, cy, 92);
-  ctx.stroke();
-  ctx.fillStyle = 'rgba(255, 179, 0, 0.25)';
-  ctx.font = '900 44px system-ui, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('H', cx, cy + 2);
+
+  // Flagstone grid inside central clearing
+  ctx.fillStyle = '#A6ADA0';
+  for (let fx = -98; fx < 98; fx += 44) {
+    for (let fy = -88; fy < 88; fy += 38) {
+      ctx.fillRect(cx + fx, cy + fy, 36, 30);
+    }
+  }
+  // Center stone pedestal / square hatch
+  ctx.fillStyle = '#6C756A';
+  ctx.fillRect(cx - 26, cy - 26, 52, 52);
+  ctx.strokeStyle = '#3B423A';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(cx - 26, cy - 26, 52, 52);
+  ctx.fillStyle = '#4B524A';
+  ctx.fillRect(cx - 14, cy - 14, 28, 28);
+
+  // Scenic survivor field tents near camps (purely decorative)
+  const tentSprite = getPixelTentSprite();
+  const campLocations = [
+    [1510, 1110],
+    [2095, 1105],
+    [950, 1240],
+    [2700, 740],
+  ];
+  for (const [tx, ty] of campLocations) {
+    if (tx < camX - 140 || tx > camX + viewW + 140 || ty < camY - 140 || ty > camY + viewH + 140) continue;
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.24)';
+    ctx.beginPath();
+    ctx.ellipse(tx, ty + 28, 38, 12, 0, 0, Math.PI * 2);
+    ctx.fill();
+    if (tentSprite) {
+      ctx.drawImage(tentSprite, Math.round(tx - 36), Math.round(ty - 24), 72, 52);
+    }
+    // Camp supply barrels beside tent
+    ctx.fillStyle = '#7A4B2A';
+    ctx.fillRect(tx + 38, ty + 6, 14, 18);
+    ctx.strokeStyle = '#2B2219';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(tx + 38, ty + 6, 14, 18);
+  }
 }
 
 function drawJungleDecorItem(ctx, dec, pulse) {
   const { x, y, scale: s, kind } = dec;
   if (kind === 'WATER_PUDDLE') {
-    ctx.fillStyle = 'rgba(20, 68, 72, 0.62)';
-    ctx.beginPath();
-    ctx.ellipse(x, y, 46 * s, 24 * s, 0, 0, Math.PI * 2);
+    // Stone-rimmed pixel camp well / meadow spring
+    ctx.fillStyle = '#576057';
+    drawCircle(ctx, x, y, 26 * s);
     ctx.fill();
-    ctx.strokeStyle = 'rgba(77, 208, 225, 0.25)';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-    ctx.fillStyle = `rgba(128, 222, 234, ${(0.22 + 0.14 * pulse).toFixed(2)})`;
-    ctx.beginPath();
-    ctx.ellipse(x - 6 * s, y - 3 * s, 24 * s, 8 * s, 0, 0, Math.PI * 2);
+    ctx.fillStyle = '#9AA198';
+    drawCircle(ctx, x, y, 21 * s);
     ctx.fill();
+    ctx.fillStyle = '#29B6F6';
+    drawCircle(ctx, x, y, 15 * s);
+    ctx.fill();
+    ctx.fillStyle = `rgba(225, 245, 254, ${(0.45 + 0.25 * pulse).toFixed(2)})`;
+    ctx.fillRect(x - 7 * s, y - 6 * s, 9 * s, 4 * s);
   } else if (kind === 'FERN_PATCH') {
-    ctx.fillStyle = 'rgba(42, 108, 52, 0.70)';
-    for (let i = 0; i <= 5; i++) {
-      const ang = i * 1.05;
-      ctx.beginPath();
-      ctx.ellipse(x + Math.cos(ang) * 15 * s, y + Math.sin(ang) * 11 * s, 13 * s, 6.5 * s, ang, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.fillStyle = '#1B4B24';
-    drawCircle(ctx, x, y, 8 * s);
+    const bushSprite = getPixelBushSprite();
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.18)';
+    ctx.beginPath();
+    ctx.ellipse(x, y + 12 * s, 24 * s, 8 * s, 0, 0, Math.PI * 2);
     ctx.fill();
+    if (bushSprite) {
+      const w = 52 * s;
+      const h = 30 * s;
+      ctx.drawImage(bushSprite, Math.round(x - w / 2), Math.round(y - h / 2), Math.round(w), Math.round(h));
+    }
   } else if (kind === 'MOSS_ROCKS') {
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
-    drawCircle(ctx, x - 8 * s, y + 5 * s, 21 * s);
-    ctx.fill();
-    ctx.fillStyle = '#4B554E';
-    drawCircle(ctx, x - 10 * s, y, 20 * s);
-    ctx.fill();
-    ctx.fillStyle = '#3B453F';
-    drawCircle(ctx, x + 12 * s, y + 6 * s, 14 * s);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(67, 130, 74, 0.78)';
-    drawCircle(ctx, x - 11 * s, y - 6 * s, 11 * s);
-    ctx.fill();
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
+    ctx.fillRect(x - 22 * s, y + 4 * s, 44 * s, 16 * s);
+    ctx.fillStyle = '#576057';
+    ctx.fillRect(x - 22 * s, y - 14 * s, 30 * s, 24 * s);
+    ctx.fillStyle = '#8C9487';
+    ctx.fillRect(x - 19 * s, y - 11 * s, 24 * s, 18 * s);
+    ctx.fillStyle = '#4EB332';
+    ctx.fillRect(x - 18 * s, y - 13 * s, 14 * s, 7 * s);
+    ctx.fillStyle = '#767E75';
+    ctx.fillRect(x + 6 * s, y - 4 * s, 18 * s, 15 * s);
   } else if (kind === 'PALM_TREE') {
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+    const treeSprite = getPixelTreeSprite();
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.26)';
     ctx.beginPath();
-    ctx.ellipse(x, y + 18 * s, 28 * s, 10 * s, 0, 0, Math.PI * 2);
+    ctx.ellipse(x, y + 20 * s, 36 * s, 13 * s, 0, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = '#5D4037';
-    ctx.lineWidth = 11 * s;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(x, y + 14 * s);
-    ctx.lineTo(x + 7 * s, y - 44 * s);
-    ctx.stroke();
-
-    const crownX = x + 7 * s;
-    const crownY = y - 44 * s;
-    for (let i = 0; i < 6; i++) {
-      const ang = i * 1.047;
-      const tipX = crownX + Math.cos(ang) * 48 * s;
-      const tipY = crownY + Math.sin(ang) * 34 * s;
-      ctx.strokeStyle = 'rgba(38, 120, 44, 0.56)';
-      ctx.lineWidth = 12 * s;
-      ctx.beginPath();
-      ctx.moveTo(crownX, crownY);
-      ctx.lineTo(tipX, tipY);
-      ctx.stroke();
-      ctx.strokeStyle = 'rgba(116, 204, 120, 0.42)';
-      ctx.lineWidth = 4.5 * s;
-      ctx.beginPath();
-      ctx.moveTo(crownX, crownY);
-      ctx.lineTo(tipX, tipY);
-      ctx.stroke();
+    if (treeSprite) {
+      const w = Math.round(92 * s);
+      const h = Math.round(92 * s);
+      ctx.drawImage(treeSprite, Math.round(x - w / 2), Math.round(y - h + 26 * s), w, h);
     }
-    ctx.fillStyle = '#4E342E';
-    drawCircle(ctx, crownX - 4 * s, crownY + 4 * s, 4.5 * s);
-    ctx.fill();
-    drawCircle(ctx, crownX + 4 * s, crownY + 5 * s, 4.5 * s);
-    ctx.fill();
-    ctx.lineCap = 'butt';
   }
 }
 
@@ -517,70 +533,70 @@ function drawObstacle(ctx, obs, pulse) {
   const left = obs.x - obs.width / 2;
   const top = obs.y - obs.height / 2;
 
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
   if (obs.kind === 'ACID_VAT') {
-    drawCircle(ctx, obs.x, obs.y + 5, obs.width / 2);
+    drawCircle(ctx, obs.x, obs.y + 6, obs.width / 2);
     ctx.fill();
   } else {
-    drawRoundedRect(ctx, left + 2, top + 5, obs.width, obs.height, 12);
-    ctx.fill();
+    ctx.fillRect(left + 3, top + 6, obs.width, obs.height);
   }
 
   if (obs.kind === 'SANDBAG') {
-    ctx.fillStyle = '#7E6C48';
-    drawRoundedRect(ctx, left, top, obs.width, obs.height, 12);
-    ctx.fill();
-    ctx.strokeStyle = '#4A3E27';
+    // Pixel wooden camp palisade & barricade
+    ctx.fillStyle = '#9C6D3E';
+    ctx.fillRect(left, top, obs.width, obs.height);
+    ctx.strokeStyle = '#2B1D11';
     ctx.lineWidth = 3;
-    drawRoundedRect(ctx, left, top, obs.width, obs.height, 12);
-    ctx.stroke();
-    ctx.strokeStyle = '#5D4E32';
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.moveTo(obs.x - obs.width * 0.22, top + 3);
-    ctx.lineTo(obs.x - obs.width * 0.22, top + obs.height - 3);
-    ctx.moveTo(obs.x + obs.width * 0.22, top + 3);
-    ctx.lineTo(obs.x + obs.width * 0.22, top + obs.height - 3);
-    ctx.stroke();
+    ctx.strokeRect(left, top, obs.width, obs.height);
+    ctx.fillStyle = '#C6955A';
+    for (let sx = left + 4; sx < left + obs.width - 12; sx += 18) {
+      ctx.fillRect(sx, top + 4, 14, obs.height - 8);
+      ctx.strokeRect(sx, top + 4, 14, obs.height - 8);
+    }
   } else if (obs.kind === 'JUNGLE_LOG') {
-    ctx.fillStyle = '#5D4037';
-    drawRoundedRect(ctx, left, top, obs.width, obs.height, 14);
-    ctx.fill();
-    ctx.strokeStyle = '#3E2723';
+    ctx.fillStyle = '#7A4B2A';
+    ctx.fillRect(left, top, obs.width, obs.height);
+    ctx.strokeStyle = '#2B1D11';
     ctx.lineWidth = 3;
-    drawRoundedRect(ctx, left, top, obs.width, obs.height, 14);
-    ctx.stroke();
-    ctx.fillStyle = 'rgba(56, 142, 60, 0.8)';
-    drawRoundedRect(ctx, left + 18, top + 4, 34, 12, 6);
-    ctx.fill();
-    ctx.fillStyle = '#8D6E63';
-    drawCircle(ctx, left + obs.width - 10, obs.y, 12);
-    ctx.fill();
+    ctx.strokeRect(left, top, obs.width, obs.height);
+    ctx.fillStyle = '#4EB332';
+    ctx.fillRect(left + 16, top + 4, 34, 11);
+    ctx.fillStyle = '#D7B377';
+    ctx.fillRect(left + obs.width - 18, top + 8, 12, obs.height - 16);
   } else if (obs.kind === 'ACID_VAT') {
-    ctx.fillStyle = '#263238';
+    ctx.fillStyle = '#37474F';
     drawCircle(ctx, obs.x, obs.y, obs.width / 2);
     ctx.fill();
-    ctx.fillStyle = `rgba(0, 230, 118, ${(0.65 + 0.3 * pulse).toFixed(2)})`;
+    ctx.fillStyle = `rgba(118, 255, 3, ${(0.72 + 0.25 * pulse).toFixed(2)})`;
     drawCircle(ctx, obs.x, obs.y, obs.width * 0.34);
     ctx.fill();
-    ctx.strokeStyle = '#B0BEC5';
+    ctx.strokeStyle = '#141B1E';
     ctx.lineWidth = 4;
     drawCircle(ctx, obs.x, obs.y, obs.width / 2);
     ctx.stroke();
   } else {
-    ctx.fillStyle = '#56615B';
-    drawRoundedRect(ctx, left, top, obs.width, obs.height, 10);
-    ctx.fill();
-    ctx.strokeStyle = '#2F3733';
+    // Mossy stone ruin blocks matching reference world walls
+    ctx.fillStyle = '#8C9487';
+    ctx.fillRect(left, top, obs.width, obs.height);
+    ctx.strokeStyle = '#262D27';
     ctx.lineWidth = 3.5;
-    drawRoundedRect(ctx, left, top, obs.width, obs.height, 10);
-    ctx.stroke();
-    ctx.strokeStyle = '#2E7D32';
-    ctx.lineWidth = 4;
+    ctx.strokeRect(left, top, obs.width, obs.height);
+    // Stone brick joints
+    ctx.fillStyle = '#A6ADA0';
+    ctx.fillRect(left + 6, top + 6, obs.width * 0.42, obs.height * 0.4);
+    ctx.fillRect(left + obs.width * 0.52, top + obs.height * 0.48, obs.width * 0.4, obs.height * 0.42);
+    ctx.strokeStyle = '#4F574E';
+    ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(left + 10, top + 10);
-    ctx.lineTo(left + obs.width - 10, top + obs.height - 10);
+    ctx.moveTo(left + 4, obs.y);
+    ctx.lineTo(left + obs.width - 4, obs.y);
+    ctx.moveTo(obs.x, top + 4);
+    ctx.lineTo(obs.x, obs.y);
     ctx.stroke();
+    // Green pixel moss trim
+    ctx.fillStyle = '#4EB332';
+    ctx.fillRect(left + 8, top + 2, 26, 9);
+    ctx.fillRect(left + obs.width - 28, top + obs.height - 11, 20, 8);
   }
 }
 
@@ -652,41 +668,35 @@ function drawPlayerHero(ctx, player, pulse, styleTheme) {
   }
 
   if (player.hero === 'COMMANDO') {
-    // Tactical boots
-    ctx.fillStyle = '#263238';
-    ctx.fillRect(px - 11, py + 8 + legOffset, 8, 11);
-    ctx.fillRect(px + 3, py + 8 - legOffset, 8, 11);
+    const isMoving = Math.hypot(player.vx, player.vy) > 10;
+    const frameIdx = isMoving ? Math.floor(player.walkAnimPhase * 0.55) % 2 : 0;
+    const sprite = getHeroSurvivorSprite(frameIdx, styleTheme);
+    const dir = player.facingRight ? 1 : -1;
 
-    // Armored pack & vest
-    ctx.fillStyle = '#37474F';
-    drawRoundedRect(ctx, px + tailDir * 10 - 5, py - 7, 10, 17, 4);
-    ctx.fill();
+    // Iconic red fire-axe holstered at his off-hand side (matches character reference)
+    ctx.save();
+    ctx.translate(px - dir * 13, py + 4);
+    ctx.rotate(dir * -0.55);
+    ctx.fillStyle = '#5D4037';
+    ctx.fillRect(-2, -12, 4, 22);
+    ctx.fillStyle = '#D32F2F';
+    ctx.fillRect(-7, 4, 11, 8);
     ctx.fillStyle = '#ECEFF1';
-    drawRoundedRect(ctx, px - 14, py - 9, 28, 22, 6);
-    ctx.fill();
-    ctx.fillStyle = heroAccent;
-    drawRoundedRect(ctx, px - 11, py - 6, 22, 14, 4);
-    ctx.fill();
+    ctx.fillRect(-9, 5, 3, 7);
+    ctx.restore();
 
-    // Helmet & glowing visor
-    ctx.fillStyle = '#FFCC80';
-    drawCircle(ctx, px, py - 15, 10);
-    ctx.fill();
-    ctx.fillStyle = '#37474F';
-    ctx.beginPath();
-    ctx.ellipse(px, py - 17, 12.5, 10.5, 0, Math.PI, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = styleTheme.visor;
-    drawRoundedRect(ctx, px + (player.facingRight ? 1 : -10), py - 18, 9, 5, 2);
-    ctx.fill();
-
-    // Flowing bandana
-    ctx.strokeStyle = heroAccent;
-    ctx.lineWidth = 4.5;
-    ctx.beginPath();
-    ctx.moveTo(px + tailDir * 8, py - 17);
-    ctx.lineTo(px + tailDir * 21, py - 13 + legOffset * 0.45);
-    ctx.stroke();
+    if (sprite) {
+      ctx.save();
+      ctx.translate(px, py - 2);
+      ctx.scale(dir, 1);
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(sprite, -27, -30, 54, 54);
+      ctx.restore();
+    } else {
+      ctx.fillStyle = '#6E754E';
+      drawRoundedRect(ctx, px - 14, py - 9, 28, 22, 6);
+      ctx.fill();
+    }
   } else if (player.hero === 'DALTON') {
     if (player.heroShieldActive && player.heroShieldHp > 0) {
       const sRatio = clamp(player.heroShieldHp / Math.max(1, player.heroShieldMaxHp), 0.2, 1);
@@ -1019,34 +1029,43 @@ function drawEnemyEntity(ctx, enemy, isLocked, pulse) {
 
 function drawKamikazeEnemy(ctx, ex, ey, dir, sway, flash, pulse, faction) {
   // Pulsing red/orange detonation warning ring
-  ctx.strokeStyle = `rgba(255, 61, 87, ${(0.45 + 0.45 * pulse).toFixed(2)})`;
+  ctx.strokeStyle = `rgba(255, 61, 87, ${(0.5 + 0.45 * pulse).toFixed(2)})`;
   ctx.lineWidth = 2.6;
   drawCircle(ctx, ex, ey, 28 + pulse * 6);
   ctx.stroke();
 
-  const bodyColor = faction === 'ALIEN' ? '#00BFA5' : faction === 'VAMPIRE' ? '#880E4F' : '#B71C1C';
-  ctx.fillStyle = flash ? '#FFFFFF' : bodyColor;
-  drawRoundedRect(ctx, ex - 12, ey - 8, 24, 22, 7);
-  ctx.fill();
-
-  // Flashing explosive charge on chest
-  ctx.fillStyle = pulse > 0.5 ? '#FFEA00' : '#FF3D57';
-  drawCircle(ctx, ex, ey + 2, 7);
-  ctx.fill();
-
-  // Head
-  ctx.fillStyle = flash ? '#FFFFFF' : faction === 'ALIEN' ? '#80CBC4' : faction === 'VAMPIRE' ? '#F8BBD0' : '#FF8A65';
-  drawCircle(ctx, ex, ey - 15, 10);
-  ctx.fill();
-  ctx.fillStyle = '#FF1744';
-  drawCircle(ctx, ex + dir * 4, ey - 16, 2.8);
-  ctx.fill();
+  if (faction === 'ZOMBIE') {
+    const frameIdx = Math.abs(Math.floor(sway * 1.4)) % 2;
+    const sprite = getZombiePixelSprite('KAMIKAZE_ZOMBIE', frameIdx, flash);
+    if (sprite) {
+      ctx.save();
+      ctx.translate(ex, ey - 2);
+      ctx.scale(dir, 1);
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(sprite, -25, -26, 50, 46);
+      ctx.restore();
+    }
+  } else {
+    const bodyColor = faction === 'ALIEN' ? '#00BFA5' : '#880E4F';
+    ctx.fillStyle = flash ? '#FFFFFF' : bodyColor;
+    drawRoundedRect(ctx, ex - 12, ey - 8, 24, 22, 7);
+    ctx.fill();
+    ctx.fillStyle = pulse > 0.5 ? '#FFEA00' : '#FF3D57';
+    drawCircle(ctx, ex, ey + 2, 7);
+    ctx.fill();
+    ctx.fillStyle = flash ? '#FFFFFF' : faction === 'ALIEN' ? '#80CBC4' : '#F8BBD0';
+    drawCircle(ctx, ex, ey - 15, 10);
+    ctx.fill();
+    ctx.fillStyle = '#FF1744';
+    drawCircle(ctx, ex + dir * 4, ey - 16, 2.8);
+    ctx.fill();
+  }
 
   // Warning '!' spark
   ctx.fillStyle = '#FFEA00';
   ctx.font = '900 13px system-ui, sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('💥', ex, ey - 28 + sway * 0.25);
+  ctx.fillText('💥', ex, ey - 31 + sway * 0.25);
 }
 
 function drawAlienEnemy(ctx, enemy, ex, ey, dir, sway, flash, pulse) {
@@ -1061,7 +1080,7 @@ function drawAlienEnemy(ctx, enemy, ex, ey, dir, sway, flash, pulse) {
     enemy.kind === 'FROST_ZOMBIE' ? '#80DEEA' : '#69F0AE';
 
   // Alien bio-aura
-  ctx.fillStyle = `rgba(0, 229, 255, ${(0.14 + 0.1 * pulse).toFixed(2)})`;
+  ctx.fillStyle = `rgba(0, 229, 255, ${(0.16 + 0.1 * pulse).toFixed(2)})`;
   drawCircle(ctx, ex, ey, 26 * rScale);
   ctx.fill();
 
@@ -1069,12 +1088,16 @@ function drawAlienEnemy(ctx, enemy, ex, ey, dir, sway, flash, pulse) {
   ctx.fillStyle = flash ? '#FFFFFF' : suitColor;
   drawRoundedRect(ctx, ex - 12 * rScale, ey - 8 * rScale, 24 * rScale, 22 * rScale, 8);
   ctx.fill();
+  ctx.strokeStyle = '#0D1814';
+  ctx.lineWidth = 2.2;
+  ctx.stroke();
 
   // Bulbous alien cranium + glowing antennae
   ctx.fillStyle = flash ? '#FFFFFF' : skinColor;
   ctx.beginPath();
   ctx.ellipse(ex, ey - 16 * rScale, 12 * rScale, 10 * rScale, 0, 0, Math.PI * 2);
   ctx.fill();
+  ctx.stroke();
 
   ctx.strokeStyle = skinColor;
   ctx.lineWidth = 2.4;
@@ -1138,127 +1161,47 @@ function drawVampireEnemy(ctx, enemy, ex, ey, dir, sway, flash, pulse) {
 }
 
 function drawZombieFactionEnemy(ctx, enemy, ex, ey, dir, sway, flash, pulse) {
-  if (enemy.kind === 'ZOMBIE_SOLDIER') {
-    ctx.fillStyle = flash ? '#FFFFFF' : '#6A4C93';
-    drawRoundedRect(ctx, ex - 12, ey - 7, 24, 22, 6);
-    ctx.fill();
-    ctx.strokeStyle = '#21132E';
-    ctx.lineWidth = 2;
-    drawRoundedRect(ctx, ex - 12, ey - 7, 24, 22, 6);
-    ctx.stroke();
-    ctx.strokeStyle = flash ? '#FFFFFF' : '#A5D6A7';
-    ctx.lineWidth = 5;
-    ctx.beginPath();
-    ctx.moveTo(ex, ey - 2);
-    ctx.lineTo(ex + dir * 21, ey - 4 + sway * 0.5);
-    ctx.stroke();
-    ctx.fillStyle = flash ? '#FFFFFF' : '#A5D6A7';
-    drawCircle(ctx, ex, ey - 15, 10.5);
-    ctx.fill();
-    ctx.strokeStyle = '#1B2E1E';
-    ctx.lineWidth = 2;
-    drawCircle(ctx, ex, ey - 15, 10.5);
-    ctx.stroke();
-    ctx.fillStyle = '#FF1744';
-    drawCircle(ctx, ex + dir * 4, ey - 16, 2.5);
-    ctx.fill();
-  } else if (enemy.kind === 'TOXIC_ZOMBIE') {
-    ctx.fillStyle = `rgba(118, 255, 3, ${(0.22 + 0.15 * pulse).toFixed(2)})`;
-    drawCircle(ctx, ex, ey, 24);
-    ctx.fill();
-    ctx.fillStyle = flash ? '#FFFFFF' : '#76FF03';
-    drawRoundedRect(ctx, ex - 11, ey - 6, 22, 20, 6);
-    ctx.fill();
-    ctx.strokeStyle = flash ? '#FFFFFF' : '#B2FF59';
-    ctx.lineWidth = 5;
-    ctx.beginPath();
-    ctx.moveTo(ex, ey - 2);
-    ctx.lineTo(ex + dir * 20, ey + sway * 0.6);
-    ctx.stroke();
-    ctx.fillStyle = flash ? '#FFFFFF' : '#CCFF90';
-    drawCircle(ctx, ex, ey - 14, 10);
-    ctx.fill();
-    ctx.strokeStyle = '#0E1310';
-    ctx.lineWidth = 2;
-    drawCircle(ctx, ex, ey - 14, 10);
-    ctx.stroke();
-    ctx.fillStyle = '#FFEA00';
-    drawCircle(ctx, ex + dir * 4, ey - 15, 2.8);
-    ctx.fill();
-  } else if (enemy.kind === 'ZOMBIE_BRUTE') {
-    ctx.fillStyle = 'rgba(255, 82, 82, 0.2)';
-    drawCircle(ctx, ex, ey, 36);
-    ctx.fill();
-    ctx.fillStyle = flash ? '#FFFFFF' : '#4A304D';
-    drawRoundedRect(ctx, ex - 22, ey - 16, 44, 36, 10);
-    ctx.fill();
-    ctx.strokeStyle = '#1A0F1D';
-    ctx.lineWidth = 3;
-    drawRoundedRect(ctx, ex - 22, ey - 16, 44, 36, 10);
-    ctx.stroke();
-    ctx.fillStyle = '#00E676';
-    drawRoundedRect(ctx, ex - dir * 24 - 5, ey - 12, 12, 22, 4);
-    ctx.fill();
-    ctx.fillStyle = flash ? '#FFFFFF' : '#81C784';
-    drawCircle(ctx, ex + dir * 26, ey - 4 + sway * 0.4, 8);
-    ctx.fill();
-    drawCircle(ctx, ex, ey - 22, 14);
-    ctx.fill();
-    ctx.fillStyle = '#FFAB00';
-    drawCircle(ctx, ex + dir * 5, ey - 23, 3.2);
+  const isBrute = enemy.kind === 'ZOMBIE_BRUTE';
+  const size = isBrute ? 68 : 48;
+  const frameIdx = sway >= 0 ? 0 : 1;
+
+  // Type-specific atmospheric pixel hints underneath/around the chibi sprite
+  if (enemy.kind === 'TOXIC_ZOMBIE') {
+    ctx.fillStyle = `rgba(118, 255, 3, ${(0.22 + 0.16 * pulse).toFixed(2)})`;
+    drawCircle(ctx, ex, ey + 2, 24);
     ctx.fill();
   } else if (enemy.kind === 'SPITTER_ZOMBIE') {
-    ctx.fillStyle = 'rgba(186, 104, 200, 0.22)';
-    drawCircle(ctx, ex, ey, 26);
-    ctx.fill();
-    ctx.fillStyle = flash ? '#FFFFFF' : '#7B1FA2';
-    drawRoundedRect(ctx, ex - 12, ey - 8, 24, 22, 7);
-    ctx.fill();
-    ctx.fillStyle = '#76FF03';
-    drawCircle(ctx, ex - dir * 10, ey - 4, 6);
-    ctx.fill();
-    ctx.fillStyle = flash ? '#FFFFFF' : '#CE93D8';
-    drawCircle(ctx, ex, ey - 15, 10.5);
-    ctx.fill();
-    ctx.fillStyle = '#76FF03';
-    drawCircle(ctx, ex + dir * 4, ey - 16, 3.2);
+    ctx.fillStyle = 'rgba(186, 104, 200, 0.24)';
+    drawCircle(ctx, ex, ey + 2, 24);
     ctx.fill();
   } else if (enemy.kind === 'FROST_ZOMBIE') {
     ctx.fillStyle = `rgba(0, 229, 255, ${(0.22 + 0.14 * pulse).toFixed(2)})`;
-    drawCircle(ctx, ex, ey, 26);
+    drawCircle(ctx, ex, ey + 2, 25);
     ctx.fill();
-    ctx.fillStyle = flash ? '#FFFFFF' : '#0288D1';
-    drawRoundedRect(ctx, ex - 12, ey - 8, 24, 22, 6);
-    ctx.fill();
-    ctx.strokeStyle = '#B3E5FC';
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.moveTo(ex - 14, ey - 10);
-    ctx.lineTo(ex - 20, ey - 20);
-    ctx.moveTo(ex + 14, ey - 10);
-    ctx.lineTo(ex + 20, ey - 20);
-    ctx.stroke();
-    ctx.fillStyle = flash ? '#FFFFFF' : '#80DEEA';
-    drawCircle(ctx, ex, ey - 15, 10.5);
-    ctx.fill();
-    ctx.fillStyle = '#FFFFFF';
-    drawCircle(ctx, ex + dir * 4, ey - 16, 2.8);
-    ctx.fill();
+    ctx.fillStyle = '#E0F7FA';
+    ctx.fillRect(ex - 20, ey - 16 + sway * 0.4, 4, 4);
+    ctx.fillRect(ex + 17, ey - 12 - sway * 0.4, 4, 4);
   } else if (enemy.kind === 'HAZMAT_BOMBER') {
-    ctx.fillStyle = `rgba(255, 112, 67, ${(0.28 + 0.16 * pulse).toFixed(2)})`;
-    drawCircle(ctx, ex, ey, 30);
+    ctx.fillStyle = `rgba(255, 112, 67, ${(0.28 + 0.18 * pulse).toFixed(2)})`;
+    drawCircle(ctx, ex, ey + 2, 28);
     ctx.fill();
-    ctx.fillStyle = flash ? '#FFFFFF' : '#FF6D00';
-    drawRoundedRect(ctx, ex - 14, ey - 10, 28, 24, 8);
+  } else if (isBrute) {
+    ctx.fillStyle = 'rgba(255, 82, 82, 0.22)';
+    drawCircle(ctx, ex, ey, 36);
     ctx.fill();
-    ctx.fillStyle = `rgba(255, 23, 68, ${(0.7 + 0.3 * pulse).toFixed(2)})`;
-    drawCircle(ctx, ex, ey + 1, 6);
-    ctx.fill();
-    ctx.fillStyle = flash ? '#FFFFFF' : '#FFCC80';
-    drawCircle(ctx, ex, ey - 16, 11);
-    ctx.fill();
-    ctx.fillStyle = '#263238';
-    drawRoundedRect(ctx, ex - 7, ey - 20, 14, 7, 3);
+  }
+
+  const sprite = getZombiePixelSprite(enemy.kind, frameIdx, flash);
+  if (sprite) {
+    ctx.save();
+    ctx.translate(ex, ey);
+    ctx.scale(dir, 1);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(sprite, -size / 2, -size / 2 - 4, size, size);
+    ctx.restore();
+  } else {
+    ctx.fillStyle = flash ? '#FFFFFF' : '#329648';
+    drawCircle(ctx, ex, ey, isBrute ? 30 : 20);
     ctx.fill();
   }
 }
