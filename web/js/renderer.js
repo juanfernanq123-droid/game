@@ -130,8 +130,8 @@ export function renderWorld(ctx, viewW, viewH, state, nowMs, settings = {}, uiOp
   }
 
   for (const lab of state.labs) {
-    const isNear = state.nearbyLab?.type === lab.type;
-    drawLaboratoryBuilding(ctx, lab, isNear, pulse, nowMs);
+    const isNear = !state.coopActive && state.nearbyLab?.type === lab.type;
+    drawLaboratoryBuilding(ctx, lab, isNear, pulse, nowMs, Boolean(state.coopActive));
   }
 
   for (const obs of state.obstacles) {
@@ -427,8 +427,8 @@ function drawJungleDecorItem(ctx, dec, pulse) {
   }
 }
 
-function drawLaboratoryBuilding(ctx, lab, isNear, pulse, nowMs) {
-  const accent = lab.accentColor;
+function drawLaboratoryBuilding(ctx, lab, isNear, pulse, nowMs, disabledInCoop = false) {
+  const accent = disabledInCoop ? '#72897B' : lab.accentColor;
   const w = lab.width;
   const h = lab.height;
   const left = Math.round(lab.x - w / 2);
@@ -464,18 +464,20 @@ function drawLaboratoryBuilding(ctx, lab, isNear, pulse, nowMs) {
     ctx.fillRect(cx - 16 + (i % 2) * 3, sy + 1, 28, 4);
   }
 
-  // Subtle dashed interaction ring (brightens cleanly when player approaches)
-  ctx.globalAlpha = isNear ? 0.22 + 0.16 * pulse : 0.06;
-  ctx.fillStyle = accent;
-  drawCircle(ctx, cx, cy, 148);
-  ctx.fill();
-  ctx.setLineDash([8, 8]);
-  ctx.globalAlpha = isNear ? 0.92 : 0.26;
-  ctx.strokeStyle = accent;
-  ctx.lineWidth = isNear ? 3.5 : 1.8;
-  drawCircle(ctx, cx, cy, 148);
-  ctx.stroke();
-  ctx.setLineDash([]);
+  // Subtle dashed interaction ring (disabled in Co-op, brightens when player approaches in Solo)
+  if (!disabledInCoop) {
+    ctx.globalAlpha = isNear ? 0.22 + 0.16 * pulse : 0.06;
+    ctx.fillStyle = accent;
+    drawCircle(ctx, cx, cy, 148);
+    ctx.fill();
+    ctx.setLineDash([8, 8]);
+    ctx.globalAlpha = isNear ? 0.92 : 0.26;
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = isNear ? 3.5 : 1.8;
+    drawCircle(ctx, cx, cy, 148);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
   ctx.restore();
 
   // 2. Ground drop shadow under building
@@ -657,10 +659,10 @@ function drawLaboratoryBuilding(ctx, lab, isNear, pulse, nowMs) {
   drawRoundedRect(ctx, tagLeft, tagTop, tagW, tagH, 6);
   ctx.stroke();
 
-  ctx.fillStyle = '#FFF8E1';
-  ctx.fillText(lab.code, cx, tagTop + tagH / 2 + 1);
+  ctx.fillStyle = disabledInCoop ? '#90A4AE' : '#FFF8E1';
+  ctx.fillText(disabledInCoop ? `${lab.code} (SOLO)` : lab.code, cx, tagTop + tagH / 2 + 1);
 
-  if (isNear) {
+  if (isNear && !disabledInCoop) {
     const pText = '[E] ENTRAR';
     ctx.font = 'bold 12px ui-monospace, SFMono-Regular, Menlo, monospace';
     const pm = ctx.measureText(pText);
@@ -1528,7 +1530,7 @@ function drawBossEntity(ctx, enemy, ex, ey, dir, flash, pulse) {
 }
 
 function drawLabWaypoints(ctx, state, camX, camY, viewW, viewH, cameraZoom = 1) {
-  if (viewW < 160 || viewH < 120) return;
+  if (state.coopActive || viewW < 160 || viewH < 120) return;
   const centerX = viewW / 2;
   const centerY = viewH / 2;
   const ringRx = Math.max(100, viewW * 0.43);
@@ -1684,6 +1686,12 @@ export function renderRadarMap(ctx, width, height, state, fullMap = false) {
   for (const lab of state.labs) {
     const lx = ox + lab.x * sx;
     const ly = oy + lab.y * sy;
+    if (state.coopActive) {
+      ctx.fillStyle = 'rgba(114, 137, 123, 0.35)';
+      drawCircle(ctx, lx, ly, fullMap ? 6 : 3);
+      ctx.fill();
+      continue;
+    }
     if (fullMap) {
       ctx.save();
       ctx.globalAlpha = 0.25;

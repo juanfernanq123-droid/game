@@ -792,7 +792,15 @@ button {
 }
 
 /* Settings & Skills */
-.settings-panel { height: 90%; touch-action: auto; }
+.settings-panel {
+  height: 92%;
+  width: min(940px, 98%);
+  touch-action: auto;
+}
+.settings-header-row,
+.settings-resume-btn {
+  flex-shrink: 0;
+}
 .tab-row { display: flex; gap: 8px; flex-shrink: 0; }
 .tab-btn {
   flex: 1;
@@ -808,19 +816,111 @@ button {
   color: var(--bg-dark);
   border-color: var(--amber);
 }
-.settings-scroll {
+.settings-body-wrap {
   flex: 1;
   min-height: 0;
-  padding-right: 8px;
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  overflow: hidden;
+}
+.settings-scroll {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  padding-right: 4px;
   overflow-y: auto;
   overflow-x: hidden;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
   touch-action: auto;
-  scrollbar-gutter: stable;
+  scrollbar-width: none;
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+.settings-scroll::-webkit-scrollbar {
+  display: none;
+}
+.settings-right-col {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex-shrink: 0;
+  min-width: 0;
+}
+@media (min-width: 720px) and (min-height: 520px) {
+  #app-root:not(.force-landscape) #settings-tab-controls:not(.hidden) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-content: start;
+    grid-auto-rows: max-content;
+    gap: 10px;
+  }
+  .settings-span-full {
+    grid-column: 1 / -1;
+  }
+}
+.custom-scroll-rail {
+  width: 30px;
+  flex: 0 0 30px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 0;
+  touch-action: none;
+  user-select: none;
+}
+.custom-scroll-rail.is-disabled {
+  opacity: 0.35;
+  pointer-events: none;
+}
+.scroll-step-btn {
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  border-radius: 8px;
+  background: var(--elevated);
+  border: 1px solid var(--border);
+  color: var(--emerald);
+  font-size: 0.72rem;
+  font-weight: 900;
+  display: grid;
+  place-items: center;
+  touch-action: none;
+}
+.scroll-step-btn:active {
+  background: rgba(0, 230, 118, 0.2);
+  border-color: var(--emerald);
+}
+.custom-scroll-track {
+  position: relative;
+  flex: 1;
+  width: 14px;
+  min-height: 44px;
+  border-radius: 999px;
+  background: var(--bg-dark);
+  border: 1px solid var(--border);
+  overflow: hidden;
+  touch-action: none;
+}
+.custom-scroll-thumb {
+  position: absolute;
+  top: 0;
+  left: 1px;
+  right: 1px;
+  height: 44px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, var(--emerald), #00b8d4);
+  box-shadow: 0 0 8px rgba(0, 230, 118, 0.35);
+  cursor: grab;
+  touch-action: none;
+}
+.custom-scroll-thumb.dragging {
+  cursor: grabbing;
+  background: linear-gradient(180deg, #69f0ae, var(--cyan));
 }
 .settings-scroll > *,
 .ranking-profile-col > *,
@@ -830,7 +930,6 @@ button {
 .lab-scroll > * {
   flex-shrink: 0;
 }
-.settings-scroll,
 .ranking-profile-col,
 .ranking-list-scroll,
 .heroes-grid,
@@ -842,7 +941,6 @@ button {
   scrollbar-width: thin;
   scrollbar-color: var(--emerald) var(--bg-dark);
 }
-.settings-scroll::-webkit-scrollbar,
 .ranking-profile-col::-webkit-scrollbar,
 .ranking-list-scroll::-webkit-scrollbar,
 .heroes-grid::-webkit-scrollbar,
@@ -1419,9 +1517,16 @@ button {
 #app-root.force-landscape .brand-title { font-size: 1.35rem; }
 #app-root.force-landscape .briefing-actions-secondary .btn-outline { min-height: 34px; font-size: 0.68rem; }
 #app-root.force-landscape .upgrade-card-btn { min-height: 105px; padding: 9px; gap: 5px; }
+#app-root.force-landscape .settings-panel { height: 95%; max-height: 96%; width: min(920px, 99%); padding: 9px; gap: 6px; }
+#app-root.force-landscape .settings-header-row h2 { font-size: 0.96rem; }
+#app-root.force-landscape .tab-btn { min-height: 32px; font-size: 0.72rem; }
+#app-root.force-landscape .settings-resume-btn { min-height: 36px; font-size: 0.78rem; }
+#app-root.force-landscape .settings-scroll .lab-card { padding: 9px; gap: 6px; }
+#app-root.force-landscape .custom-scroll-rail { width: 32px; flex-basis: 32px; }
+#app-root.force-landscape .scroll-step-btn { width: 30px; height: 26px; }
 
 /* Native landscape mobile (iPhone/Android horizontal) compact layout */
-@media (max-height: 480px) and (max-width: 960px) {
+@media (max-height: 520px) and (max-width: 960px) {
   .hud-left-cluster { width: 184px; gap: 4px; }
   .hud-status-card { padding: 6px 8px; font-size: 0.72rem; gap: 2px; }
   .hud-pill-btn { padding: 4px 6px; font-size: 0.65rem; min-height: 25px; }
@@ -1436,5 +1541,12 @@ button {
   .brand-title { font-size: 1.35rem; }
   .briefing-actions-secondary .btn-outline { min-height: 34px; font-size: 0.68rem; }
   .upgrade-card-btn { min-height: 105px; padding: 9px; gap: 5px; }
+  .settings-panel { height: 95%; max-height: 96%; width: min(920px, 99%); padding: 9px; gap: 6px; }
+  .settings-header-row h2 { font-size: 0.96rem; }
+  .tab-btn { min-height: 32px; font-size: 0.72rem; }
+  .settings-resume-btn { min-height: 36px; font-size: 0.78rem; }
+  .settings-scroll .lab-card { padding: 9px; gap: 6px; }
+  .custom-scroll-rail { width: 32px; flex-basis: 32px; }
+  .scroll-step-btn { width: 30px; height: 26px; }
 }
 

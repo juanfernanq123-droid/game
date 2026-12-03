@@ -1285,7 +1285,7 @@ test('Co-op upgrade draft pauses entire match until ALL players finish selecting
   hostSim.state.enemies = [];
   hostSim.state.waveRemainingToSpawn = 0;
   for (let i = 0; i < 12; i++) {
-    const z = { ...hostSim.spawnSingleZombieForWave(1, PLAYER_SPAWN_X, PLAYER_SPAWN_Y, 0), id: 6000 + i, hp: 10, x: PLAYER_SPAWN_X + 60, y: PLAYER_SPAWN_Y };
+    const z = { ...hostSim.spawnSingleZombieForWave(1, PLAYER_SPAWN_X, PLAYER_SPAWN_Y, 0), id: 6000 + i, kind: 'ZOMBIE_SOLDIER', hp: 10, x: PLAYER_SPAWN_X + 60, y: PLAYER_SPAWN_Y };
     hostSim.state.enemies.push(z);
     hostSim.state.projectiles.push({
       id: 6100 + i, x: z.x - 2, y: z.y, vx: 400, vy: 0,
@@ -1550,4 +1550,74 @@ test('Compact serializers preserve enemy velocity & csid, and CoopManager dispat
 
   await guestMgr.leaveRoom();
   await hostMgr.leaveRoom();
+});
+
+test('Laboratories are disabled in Co-op mode (Host & Guest) and remain fully enabled in Solo mode', () => {
+  let now = 4000;
+  const sim = new GameSimulation({ nowFn: () => now });
+  const lab = sim.state.labs[0];
+
+  // Solo mode: standing near a lab detects nearbyLab and allows entry
+  sim.startMission();
+  sim.state.enemies = [];
+  sim.state.waveRemainingToSpawn = 0;
+  sim.state.player.x = lab.x;
+  sim.state.player.y = lab.y + 40;
+  now += 20;
+  sim.step(20, now);
+  assert.equal(sim.state.nearbyLab?.type, lab.type);
+  assert.equal(sim.interactWithNearbyLab(), true);
+  assert.equal(sim.state.activeLab, lab.type);
+  sim.closeActiveLab();
+
+  // Co-op HOST mode: standing right on the lab keeps nearbyLab null and blocks entry
+  sim.startCoopMatch('HOST');
+  sim.state.enemies = [];
+  sim.state.waveRemainingToSpawn = 0;
+  sim.state.player.x = lab.x;
+  sim.state.player.y = lab.y + 40;
+  now += 20;
+  sim.step(20, now);
+  assert.equal(sim.state.nearbyLab, null);
+  assert.equal(sim.interactWithNearbyLab(), false);
+  assert.equal(sim.state.activeLab, null);
+
+  // Co-op GUEST mode: also keeps nearbyLab null and blocks entry
+  sim.setCoopSession({ active: true, role: 'GUEST', status: 'PLAYING' });
+  sim.state.player.x = lab.x;
+  sim.state.player.y = lab.y + 40;
+  now += 20;
+  sim.step(20, now);
+  assert.equal(sim.state.nearbyLab, null);
+  assert.equal(sim.interactWithNearbyLab(), false);
+  assert.equal(sim.state.activeLab, null);
+
+  // Render world & radar cleanly in Co-op with disabled labs
+  const noop = () => {};
+  const mockCtx = {
+    fillStyle: '', strokeStyle: '', lineWidth: 1, globalAlpha: 1, font: '',
+    textAlign: 'center', textBaseline: 'middle', lineCap: 'butt', lineDashOffset: 0, imageSmoothingEnabled: true,
+    save: noop, restore: noop, scale: noop, translate: noop, rotate: noop,
+    beginPath: noop, closePath: noop, moveTo: noop, lineTo: noop, bezierCurveTo: noop,
+    arc: noop, ellipse: noop, roundRect: noop, rect: noop, fillRect: noop, strokeRect: noop,
+    fill: noop, stroke: noop, setLineDash: noop, drawImage: noop, createPattern: () => null,
+    measureText: (t) => ({ width: String(t).length * 8 }), fillText: noop,
+  };
+  assert.doesNotThrow(() => {
+    renderWorld(mockCtx, 1280, 720, sim.state, 4040, { controlMode: 'PC' });
+    renderRadarMap(mockCtx, 228, 148, sim.state, true);
+  });
+
+  // Leaving Co-op restores Solo mode where laboratories are active again
+  sim.setCoopSession({ active: false, role: null });
+  sim.startMission();
+  sim.state.enemies = [];
+  sim.state.waveRemainingToSpawn = 0;
+  sim.state.player.x = lab.x;
+  sim.state.player.y = lab.y + 40;
+  now += 20;
+  sim.step(20, now);
+  assert.equal(sim.state.nearbyLab?.type, lab.type);
+  assert.equal(sim.interactWithNearbyLab(), true);
+  assert.equal(sim.state.activeLab, lab.type);
 });

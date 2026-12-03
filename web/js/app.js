@@ -408,7 +408,7 @@ async function bootstrap() {
       e.preventDefault();
       sim.setFiring(true);
     } else if (e.code === 'KeyE') {
-      if (sim.interactWithNearbyLab()) syncAllDom();
+      if (!st.coopActive && sim.interactWithNearbyLab()) syncAllDom();
     } else if (e.code === 'KeyM') {
       sim.toggleFullMap();
       syncAllDom();
@@ -427,6 +427,7 @@ async function bootstrap() {
   const setControlMode = (mode) => {
     sim.clearMovementAndFire();
     sim.settings.controlMode = mode;
+    if ($('settings-tab-controls')) $('settings-tab-controls').scrollTop = 0;
     persistSettings();
     syncAllDom();
   };
@@ -461,8 +462,8 @@ async function bootstrap() {
     syncAllDom();
   });
 
-  $('btn-hud-settings').addEventListener('click', () => { sim.toggleSettings(true); syncAllDom(); });
-  $('btn-briefing-settings').addEventListener('click', () => { sim.toggleSettings(true); syncAllDom(); });
+  $('btn-hud-settings').addEventListener('click', () => { sim.toggleSettings(true); syncAllDom(); requestAnimationFrame(updateSettingsScrollbar); });
+  $('btn-briefing-settings').addEventListener('click', () => { sim.toggleSettings(true); syncAllDom(); requestAnimationFrame(updateSettingsScrollbar); });
   $('btn-close-settings').addEventListener('click', () => { sim.toggleSettings(false); syncAllDom(); });
   $('btn-resume-settings').addEventListener('click', () => { sim.toggleSettings(false); syncAllDom(); });
 
@@ -591,18 +592,206 @@ async function bootstrap() {
   $('btn-close-fullmap').addEventListener('click', () => { sim.toggleFullMap(); syncAllDom(); });
   $('btn-close-fullmap-cta').addEventListener('click', () => { sim.toggleFullMap(); syncAllDom(); });
   $('btn-interact-lab').addEventListener('click', () => {
-    if (sim.interactWithNearbyLab()) syncAllDom();
+    if (!sim.state.coopActive && sim.interactWithNearbyLab()) syncAllDom();
   });
 
-  // Settings Tabs & Controls
+  // Settings Tabs, Custom Interactive Scrollbar & Controls
   let settingsTab = 'CONTROLS';
+  const getActiveSettingsScrollEl = () => (settingsTab === 'SKILLS' ? $('settings-tab-skills') : $('settings-tab-controls'));
+
+  function updateSettingsScrollbar() {
+    const rail = $('settings-scrollbar-rail');
+    const track = $('settings-scrollbar-track');
+    const thumb = $('settings-scrollbar-thumb');
+    const el = getActiveSettingsScrollEl();
+    if (!rail || !track || !thumb || !el || !sim.state.showSettings) return;
+
+    const clientH = el.clientHeight;
+    const scrollH = el.scrollHeight;
+    const maxScroll = Math.max(0, scrollH - clientH);
+    if (maxScroll <= 1 || clientH <= 0) {
+      rail.classList.add('is-disabled');
+      thumb.style.height = '100%';
+      thumb.style.transform = 'translateY(0px)';
+      return;
+    }
+
+    rail.classList.remove('is-disabled');
+    const trackH = Math.max(1, track.clientHeight);
+    const thumbH = Math.max(36, Math.min(trackH, Math.round((clientH / scrollH) * trackH)));
+    const travel = Math.max(1, trackH - thumbH);
+    const ratio = Math.max(0, Math.min(1, el.scrollTop / maxScroll));
+    thumb.style.height = `${thumbH}px`;
+    thumb.style.transform = `translateY(${(ratio * travel).toFixed(1)}px)`;
+  }
+
+  function scrollSettingsBy(deltaPx) {
+    const el = getActiveSettingsScrollEl();
+    if (!el) return;
+    const maxScroll = Math.max(0, el.scrollHeight - el.clientHeight);
+    el.scrollTop = Math.max(0, Math.min(maxScroll, el.scrollTop + deltaPx));
+    updateSettingsScrollbar();
+  }
+
+  function setupSettingsScrollbar() {
+    const controlsEl = $('settings-tab-controls');
+    const skillsEl = $('settings-tab-skills');
+    const track = $('settings-scrollbar-track');
+    const thumb = $('settings-scrollbar-thumb');
+    const upBtn = $('btn-settings-scroll-up');
+    const downBtn = $('btn-settings-scroll-down');
+    const bodyWrap = document.querySelector('.settings-body-wrap');
+    if (!controlsEl || !skillsEl || !track || !thumb || !upBtn || !downBtn) return;
+
+    controlsEl.addEventListener('scroll', updateSettingsScrollbar, { passive: true });
+    skillsEl.addEventListener('scroll', updateSettingsScrollbar, { passive: true });
+    window.addEventListener('resize', updateSettingsScrollbar);
+    if (typeof ResizeObserver !== 'undefined' && bodyWrap) {
+      const ro = new ResizeObserver(() => requestAnimationFrame(updateSettingsScrollbar));
+      ro.observe(bodyWrap);
+      ro.observe(controlsEl);
+      ro.observe(skillsEl);
+    }
+
+    // Thumb drag (supports normal & rotated force-landscape axes)
+    let thumbDrag = null;
+    thumb.addEventListener('pointerdown', (e) => {
+      const el = getActiveSettingsScrollEl();
+      if (!el) return;
+      const maxScroll = Math.max(0, el.scrollHeight - el.clientHeight);
+      if (maxScroll <= 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      try { thumb.setPointerCapture(e.pointerId); } catch {}
+      thumb.classList.add('dragging');
+      thumbDrag = {
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        startScrollTop: el.scrollTop,
+        maxScroll,
+      };
+    });
+    thumb.addEventListener('pointermove', (e) => {
+      if (!thumbDrag || e.pointerId !== thumbDrag.pointerId) return;
+      const el = getActiveSettingsScrollEl();
+      if (!el) return;
+      e.preventDefault();
+      const travel = Math.max(1, track.clientHeight - thumb.offsetHeight);
+      const visualDelta = isForceLandscape
+        ? (thumbDrag.startX - e.clientX)
+        : (e.clientY - thumbDrag.startY);
+      const nextScroll = thumbDrag.startScrollTop + (visualDelta / travel) * thumbDrag.maxScroll;
+      el.scrollTop = Math.max(0, Math.min(thumbDrag.maxScroll, nextScroll));
+      updateSettingsScrollbar();
+    });
+    const endThumbDrag = (e) => {
+      if (!thumbDrag || e.pointerId !== thumbDrag.pointerId) return;
+      thumbDrag = null;
+      thumb.classList.remove('dragging');
+    };
+    thumb.addEventListener('pointerup', endThumbDrag);
+    thumb.addEventListener('pointercancel', endThumbDrag);
+
+    // Track tap/click jumps scroll position directly
+    track.addEventListener('pointerdown', (e) => {
+      if (e.target === thumb) return;
+      const el = getActiveSettingsScrollEl();
+      if (!el) return;
+      const maxScroll = Math.max(0, el.scrollHeight - el.clientHeight);
+      if (maxScroll <= 0) return;
+      e.preventDefault();
+      const rect = track.getBoundingClientRect();
+      const ratio = isForceLandscape
+        ? (rect.right - e.clientX) / Math.max(1, rect.width)
+        : (e.clientY - rect.top) / Math.max(1, rect.height);
+      el.scrollTop = Math.max(0, Math.min(maxScroll, ratio * maxScroll));
+      updateSettingsScrollbar();
+    });
+
+    // Step buttons (tap + press-and-hold)
+    const bindHoldScrollBtn = (btn, dir) => {
+      let holdTimer = null;
+      const step = () => {
+        const el = getActiveSettingsScrollEl();
+        const delta = Math.max(96, (el?.clientHeight || 200) * 0.45) * dir;
+        scrollSettingsBy(delta);
+      };
+      const stopHold = () => {
+        if (holdTimer) {
+          clearInterval(holdTimer);
+          holdTimer = null;
+        }
+      };
+      btn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        try { btn.setPointerCapture(e.pointerId); } catch {}
+        step();
+        stopHold();
+        holdTimer = setInterval(step, 140);
+      });
+      btn.addEventListener('pointerup', stopHold);
+      btn.addEventListener('pointercancel', stopHold);
+      btn.addEventListener('lostpointercapture', stopHold);
+    };
+    bindHoldScrollBtn(upBtn, -1);
+    bindHoldScrollBtn(downBtn, 1);
+
+    // Touch / rotated-axis swipe-to-scroll & wheel support inside Settings panes
+    for (const scrollEl of [controlsEl, skillsEl]) {
+      let swipe = null;
+      scrollEl.addEventListener('pointerdown', (e) => {
+        if (!isForceLandscape && e.pointerType === 'mouse') return;
+        if (e.target && typeof e.target.closest === 'function' && e.target.closest('input, textarea, select, option')) return;
+        swipe = {
+          pointerId: e.pointerId,
+          startX: e.clientX,
+          startY: e.clientY,
+          startScrollTop: scrollEl.scrollTop,
+          dragging: false,
+        };
+      });
+      scrollEl.addEventListener('pointermove', (e) => {
+        if (!swipe || e.pointerId !== swipe.pointerId) return;
+        const deltaScroll = isForceLandscape
+          ? (e.clientX - swipe.startX)
+          : (swipe.startY - e.clientY);
+        if (!swipe.dragging) {
+          if (Math.abs(deltaScroll) < 8) return;
+          swipe.dragging = true;
+          try { scrollEl.setPointerCapture(e.pointerId); } catch {}
+        }
+        e.preventDefault();
+        const maxScroll = Math.max(0, scrollEl.scrollHeight - scrollEl.clientHeight);
+        scrollEl.scrollTop = Math.max(0, Math.min(maxScroll, swipe.startScrollTop + deltaScroll));
+        updateSettingsScrollbar();
+      });
+      const endSwipe = (e) => {
+        if (swipe && e.pointerId === swipe.pointerId) swipe = null;
+      };
+      scrollEl.addEventListener('pointerup', endSwipe);
+      scrollEl.addEventListener('pointercancel', endSwipe);
+
+      scrollEl.addEventListener('wheel', (e) => {
+        if (!isForceLandscape) return;
+        e.preventDefault();
+        scrollSettingsBy(e.deltaY);
+      }, { passive: false });
+    }
+  }
+  setupSettingsScrollbar();
+
   $('tab-settings-controls').addEventListener('click', () => {
     settingsTab = 'CONTROLS';
+    $('settings-tab-controls').scrollTop = 0;
     syncSettingsPanel();
+    requestAnimationFrame(updateSettingsScrollbar);
   });
   $('tab-settings-skills').addEventListener('click', () => {
     settingsTab = 'SKILLS';
+    $('settings-tab-skills').scrollTop = 0;
     syncSettingsPanel();
+    requestAnimationFrame(updateSettingsScrollbar);
   });
 
   $('rng-btn-scale').addEventListener('input', (e) => {
@@ -804,10 +993,13 @@ async function bootstrap() {
       const isPc = s.controlMode === 'PC';
       $('btn-set-celular').classList.toggle('active', !isPc);
       $('btn-set-pc').classList.toggle('active', isPc);
+      $('card-profile-celular').classList.toggle('hidden', isPc);
+      $('card-profile-pc').classList.toggle('hidden', !isPc);
       $('card-profile-celular').classList.toggle('active-profile', !isPc);
       $('card-profile-pc').classList.toggle('active-profile', isPc);
       $('badge-profile-celular').textContent = !isPc ? 'ACTIVO' : 'EN ESPERA';
       $('badge-profile-pc').textContent = isPc ? 'ACTIVO' : 'EN ESPERA';
+      requestAnimationFrame(updateSettingsScrollbar);
 
       const liveCam = computeCameraView({
         viewW,
@@ -917,6 +1109,7 @@ async function bootstrap() {
           ${cardsHtml}
         </div>
       `;
+      requestAnimationFrame(updateSettingsScrollbar);
     }
   }
 
@@ -1101,24 +1294,43 @@ async function bootstrap() {
     }
 
     renderRadarMap(fullmapCtx, fullmapCanvas.width, fullmapCanvas.height, st, true);
-    const labsKey = st.labs.map((lab) => {
+    const labsKey = `${st.coopActive ? 1 : 0}|` + st.labs.map((lab) => {
       const distM = Math.floor(Math.hypot(lab.x - st.player.x, lab.y - st.player.y) / 10);
       return `${lab.code}:${distM}:${lab.visited ? 1 : 0}`;
     }).join('|');
     if (labsKey === lastFullMapLabsKey) return;
     lastFullMapLabsKey = labsKey;
 
-    $('fullmap-labs-list').innerHTML = st.labs.map((lab) => {
-      const distM = Math.floor(Math.hypot(lab.x - st.player.x, lab.y - st.player.y) / 10);
-      return `
-        <div class="row-gap">
-          <span class="dot" style="width:10px;height:10px;border-radius:50%;background:${lab.accentColor};display:inline-block"></span>
-          <span class="${lab.visited ? 'emerald-text' : ''}" style="font-size:0.82rem;font-weight:700">
-            ${lab.code}: ${lab.title} (${distM}m)${lab.visited ? ' ✓' : ''}
-          </span>
+    if (st.coopActive) {
+      $('fullmap-labs-list').innerHTML = `
+        <div class="lab-card warn-card" style="padding:8px 10px;gap:4px">
+          <strong class="amber-text small-label">🚫 LABORATORIOS INHABILITADOS EN CO-OP</strong>
+          <div class="muted-copy" style="font-size:0.74rem;margin:0">
+            Los laboratorios solo están habilitados en el modo individual. En Co-op concéntrate en combatir en equipo.
+          </div>
         </div>
+        ${st.labs.map((lab) => `
+          <div class="row-gap" style="opacity:0.45">
+            <span class="dot" style="width:10px;height:10px;border-radius:50%;background:#72897B;display:inline-block"></span>
+            <span class="muted-label" style="font-size:0.78rem;font-weight:700">
+              ${lab.code}: ${lab.title} (Solo individual)
+            </span>
+          </div>
+        `).join('')}
       `;
-    }).join('');
+    } else {
+      $('fullmap-labs-list').innerHTML = st.labs.map((lab) => {
+        const distM = Math.floor(Math.hypot(lab.x - st.player.x, lab.y - st.player.y) / 10);
+        return `
+          <div class="row-gap">
+            <span class="dot" style="width:10px;height:10px;border-radius:50%;background:${lab.accentColor};display:inline-block"></span>
+            <span class="${lab.visited ? 'emerald-text' : ''}" style="font-size:0.82rem;font-weight:700">
+              ${lab.code}: ${lab.title} (${distM}m)${lab.visited ? ' ✓' : ''}
+            </span>
+          </div>
+        `;
+      }).join('');
+    }
   }
 
   let lastRenderedLab = null;
@@ -1246,16 +1458,20 @@ async function bootstrap() {
       if (!isCel) {
         const aimPart = sim.settings.pcAimMode === 'MOUSE' ? '[Ratón] Apuntar' : 'Auto-apuntado';
         const firePart = sim.settings.pcManualFire ? '[Clic/Espacio] Disparar' : 'Auto-disparo ON';
-        hintsEl.textContent = `PC: [AWSD] Mover • ${aimPart} • ${firePart} • [E] Lab • [M] Mapa`;
+        const labPart = st.coopActive ? '' : ' • [E] Lab';
+        hintsEl.textContent = `PC: [AWSD] Mover • ${aimPart} • ${firePart}${labPart} • [M] Mapa`;
       }
       joyZone.style.transform = `scale(${scale})`;
       fireBtn.style.transform = `scale(${scale})`;
       $('fire-btn-label').textContent = 'FUEGO';
 
-      // Nearby lab CTA
+      // Nearby lab CTA (disabled in Co-op, active in Solo)
       const interactBtn = $('btn-interact-lab');
       const nearestPill = $('nearest-lab-pill');
-      if (st.nearbyLab) {
+      if (st.coopActive) {
+        interactBtn.classList.add('hidden');
+        nearestPill.classList.add('hidden');
+      } else if (st.nearbyLab) {
         interactBtn.classList.remove('hidden');
         nearestPill.classList.add('hidden');
         interactBtn.style.background = st.nearbyLab.accentColor;

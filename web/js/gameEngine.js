@@ -660,6 +660,8 @@ export class GameSimulation {
     fresh.coopUpgradePaused = false;
     fresh.coopWaitingNames = [];
     fresh.teamUpgradeRound = 0;
+    fresh.activeLab = null;
+    fresh.nearbyLab = null;
     fresh.showCoopModal = false;
     fresh.hasSavedProgress = false;
     fresh.bannerAnnouncement = '¡PARTIDA CO-OP INICIADA — OLEADA 1 (DESDE CERO)!';
@@ -669,7 +671,7 @@ export class GameSimulation {
 
   interactWithNearbyLab() {
     const st = this.state;
-    if (st.phase !== 'PLAYING' || st.activeLab || st.pendingUpgradeChoices.length > 0 || st.coopUpgradePaused) return false;
+    if (st.coopActive || st.phase !== 'PLAYING' || st.activeLab || st.pendingUpgradeChoices.length > 0 || st.coopUpgradePaused) return false;
     const lab = st.nearbyLab;
     if (!lab) return false;
     this.clearMovementAndFire();
@@ -774,6 +776,8 @@ export class GameSimulation {
     this.state.coopUpgradePaused = false;
     this.state.coopWaitingNames = [];
     this.state.teamUpgradeRound = 0;
+    this.state.activeLab = null;
+    this.state.nearbyLab = null;
     if (this.state.coopRoomStatus === 'LOBBY') {
       // Keep world frozen cleanly in LOBBY with zero combat or damage until Host clicks Start
       this.state.phase = 'BRIEFING';
@@ -1894,13 +1898,16 @@ export class GameSimulation {
         }
       }
       let nearbyLab = null;
-      let minLabDist = 145;
-      for (const lab of st.labs) {
-        const d = hypot(lab.x - player.x, lab.y - player.y);
-        if (d <= minLabDist) { minLabDist = d; nearbyLab = lab; }
+      if (!st.coopActive) {
+        let minLabDist = 145;
+        for (const lab of st.labs) {
+          const d = hypot(lab.x - player.x, lab.y - player.y);
+          if (d <= minLabDist) { minLabDist = d; nearbyLab = lab; }
+        }
       }
       st.projectiles = survivingLocal;
       st.explosions = explosions;
+      st.activeLab = st.coopActive ? null : st.activeLab;
       st.nearbyLab = nearbyLab;
       st.lockedTargetEnemyId = nearestEnemy ? nearestEnemy.id : null;
       if (banner && nowMs > this.bannerClearAtMs) banner = null;
@@ -2590,12 +2597,14 @@ export class GameSimulation {
     }
 
     let nearbyLab = null;
-    let minLabDist = 145;
-    for (const lab of st.labs) {
-      const d = hypot(lab.x - player.x, lab.y - player.y);
-      if (d <= minLabDist) {
-        minLabDist = d;
-        nearbyLab = lab;
+    if (!st.coopActive) {
+      let minLabDist = 145;
+      for (const lab of st.labs) {
+        const d = hypot(lab.x - player.x, lab.y - player.y);
+        if (d <= minLabDist) {
+          minLabDist = d;
+          nearbyLab = lab;
+        }
       }
     }
 
@@ -2634,6 +2643,7 @@ export class GameSimulation {
     st.projectiles = survivingProjectiles;
     st.pickups = remainingPickups;
     st.explosions = explosions;
+    if (st.coopActive) st.activeLab = null;
     st.nearbyLab = nearbyLab;
     st.lockedTargetEnemyId = nearestEnemy ? nearestEnemy.id : null;
     st.waveNumber = wave;

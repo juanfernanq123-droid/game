@@ -222,7 +222,7 @@
       <!-- Settings & Skills Modal (Auto-pauses game) -->
       <div id="settings-modal" class="modal-backdrop hidden">
         <div class="modal-panel settings-panel">
-          <div class="row-between">
+          <div class="row-between settings-header-row">
             <h2 class="amber-text">⚙ AJUSTES Y HABILIDADES (PAUSA)</h2>
             <button type="button" id="btn-close-settings" class="btn-icon">✕</button>
           </div>
@@ -230,121 +230,135 @@
             <button type="button" id="tab-settings-controls" class="tab-btn active">CONTROLES Y AUDIO</button>
             <button type="button" id="tab-settings-skills" class="tab-btn">HABILIDADES</button>
           </div>
-          <div id="settings-tab-controls" class="settings-scroll">
-            <div class="lab-card">
-              <div class="row-between">
-                <div class="amber-text small-label">DISPOSITIVO ACTIVO</div>
-                <span id="lbl-live-camera-info" class="cyan-text small-label">Vista: —</span>
+          <div class="settings-body-wrap">
+            <div id="settings-tab-controls" class="settings-scroll">
+              <div class="lab-card settings-span-full">
+                <div class="row-between">
+                  <div class="amber-text small-label">DISPOSITIVO ACTIVO (ADAPTADO)</div>
+                  <span id="lbl-live-camera-info" class="cyan-text small-label">Vista: —</span>
+                </div>
+                <div class="mode-toggle-row">
+                  <button type="button" id="btn-set-celular" class="mode-btn">📱 Celular</button>
+                  <button type="button" id="btn-set-pc" class="mode-btn">⌨ PC / Teclado</button>
+                </div>
               </div>
-              <div class="mode-toggle-row">
-                <button type="button" id="btn-set-celular" class="mode-btn">📱 Celular</button>
-                <button type="button" id="btn-set-pc" class="mode-btn">⌨ PC / Teclado</button>
+
+              <div id="card-profile-celular" class="lab-card profile-card">
+                <div class="row-between">
+                  <span class="emerald-text small-label">📱 PERFIL CELULAR (TÁCTIL)</span>
+                  <span id="badge-profile-celular" class="profile-badge">ACTIVO</span>
+                </div>
+                <label class="slider-label">
+                  <span>Cámara en Celular (qué tanto se ve): <strong id="lbl-mobile-cam-zoom">100%</strong></span>
+                  <input id="rng-mobile-cam-zoom" type="range" min="0.70" max="1.40" step="0.05" value="1.0" />
+                </label>
+                <div class="preset-row">
+                  <button type="button" class="preset-btn" data-target="mobile" data-zoom="0.78">🔭 Amplia</button>
+                  <button type="button" class="preset-btn" data-target="mobile" data-zoom="1.0">🎯 Óptima</button>
+                  <button type="button" class="preset-btn" data-target="mobile" data-zoom="1.22">🔍 Cercana</button>
+                </div>
+                <label class="slider-label">
+                  <span>Tamaño botones táctiles (Palanca y Fuego): <strong id="lbl-btn-scale">100%</strong></span>
+                  <input id="rng-btn-scale" type="range" min="0.7" max="1.5" step="0.05" value="1.0" />
+                </label>
+                <label class="slider-label">
+                  <span>Tamaño del HUD en Celular: <strong id="lbl-mobile-hud-scale">90%</strong></span>
+                  <input id="rng-mobile-hud-scale" type="range" min="0.75" max="1.15" step="0.05" value="0.90" />
+                </label>
+                <label class="switch-row">
+                  <span>Disparo manual táctil (desactivar para auto-disparo)</span>
+                  <input id="chk-mobile-manual-fire" type="checkbox" checked />
+                </label>
+              </div>
+
+              <div id="card-profile-pc" class="lab-card profile-card hidden">
+                <div class="row-between">
+                  <span class="cyan-text small-label">⌨ PERFIL PC (PANTALLA Y RATÓN)</span>
+                  <span id="badge-profile-pc" class="profile-badge">INACTIVO</span>
+                </div>
+                <label class="slider-label">
+                  <span>Cámara en PC (qué tanto se ve): <strong id="lbl-pc-cam-zoom">100%</strong></span>
+                  <input id="rng-pc-cam-zoom" type="range" min="0.60" max="1.50" step="0.05" value="1.0" />
+                </label>
+                <div class="preset-row">
+                  <button type="button" class="preset-btn" data-target="pc" data-zoom="0.75">🔭 Táctica</button>
+                  <button type="button" class="preset-btn" data-target="pc" data-zoom="1.0">🎯 Óptima</button>
+                  <button type="button" class="preset-btn" data-target="pc" data-zoom="1.25">🔍 Inmersiva</button>
+                </div>
+                <label class="slider-label">
+                  <span>Tamaño del HUD en PC: <strong id="lbl-pc-hud-scale">100%</strong></span>
+                  <input id="rng-pc-hud-scale" type="range" min="0.80" max="1.25" step="0.05" value="1.0" />
+                </label>
+                <div class="small-label muted-label">APUNTADO EN PC</div>
+                <div class="mode-toggle-row">
+                  <button type="button" id="btn-pc-aim-mouse" class="mode-btn">🖱 Ratón</button>
+                  <button type="button" id="btn-pc-aim-auto" class="mode-btn">🎯 Auto-apuntado</button>
+                </div>
+                <label class="switch-row">
+                  <span>Disparo manual con clic / Espacio (desactivar para auto-disparo)</span>
+                  <input id="chk-pc-manual-fire" type="checkbox" checked />
+                </label>
+                <label class="switch-row">
+                  <span>Mostrar guía de teclas en pantalla</span>
+                  <input id="chk-pc-hints" type="checkbox" checked />
+                </label>
+              </div>
+
+              <div class="settings-right-col">
+                <div class="lab-card">
+                  <div class="amber-text small-label">🎨 ESTILO Y PERSONALIZACIÓN VISUAL</div>
+                  <div id="hero-style-row" class="preset-row">
+                    <button type="button" class="preset-btn style-btn" data-hero-style="CLASSIC">🟢 Clásico</button>
+                    <button type="button" class="preset-btn style-btn" data-hero-style="NEON_CYBER">🔵 Neón</button>
+                    <button type="button" class="preset-btn style-btn" data-hero-style="CRIMSON_VANGUARD">🔴 Carmesí</button>
+                    <button type="button" class="preset-btn style-btn" data-hero-style="SOLAR_GOLD">🟡 Oro</button>
+                  </div>
+                </div>
+                <div class="lab-card">
+                  <div class="cyan-text small-label">AUDIO Y BANDA SONORA</div>
+                  <label class="switch-row">
+                    <span>Música (Selva / Jefes)</span>
+                    <input id="chk-music-enabled" type="checkbox" checked />
+                  </label>
+                  <label class="slider-label">
+                    <span>Volumen música: <strong id="lbl-music-vol">65%</strong></span>
+                    <input id="rng-music-vol" type="range" min="0" max="1" step="0.05" value="0.65" />
+                  </label>
+                  <label class="switch-row">
+                    <span>Efectos de sonido (SFX)</span>
+                    <input id="chk-sfx-enabled" type="checkbox" checked />
+                  </label>
+                  <label class="slider-label">
+                    <span>Volumen SFX: <strong id="lbl-sfx-vol">75%</strong></span>
+                    <input id="rng-sfx-vol" type="range" min="0" max="1" step="0.05" value="0.75" />
+                  </label>
+                </div>
+                <div class="lab-card">
+                  <div class="row-between">
+                    <div>
+                      <div class="emerald-text small-label">CUENTA Y SINCRONIZACIÓN</div>
+                      <div id="settings-account-label" class="muted-copy">Modo Local</div>
+                    </div>
+                    <div class="row-gap">
+                      <button type="button" id="btn-settings-google-signin" class="btn-outline cyan small hidden">Google Sign-In</button>
+                      <button type="button" id="btn-settings-signout" class="btn-outline crimson small hidden">Cerrar sesión</button>
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
 
-            <div id="card-profile-celular" class="lab-card profile-card">
-              <div class="row-between">
-                <span class="emerald-text small-label">📱 PERFIL CELULAR (SAFARI / TÁCTIL)</span>
-                <span id="badge-profile-celular" class="profile-badge">ACTIVO</span>
-              </div>
-              <label class="slider-label">
-                <span>Cámara en Celular (qué tanto se ve): <strong id="lbl-mobile-cam-zoom">100%</strong></span>
-                <input id="rng-mobile-cam-zoom" type="range" min="0.70" max="1.40" step="0.05" value="1.0" />
-              </label>
-              <div class="preset-row">
-                <button type="button" class="preset-btn" data-target="mobile" data-zoom="0.78">🔭 Amplia</button>
-                <button type="button" class="preset-btn" data-target="mobile" data-zoom="1.0">🎯 Óptima</button>
-                <button type="button" class="preset-btn" data-target="mobile" data-zoom="1.22">🔍 Cercana</button>
-              </div>
-              <label class="slider-label">
-                <span>Tamaño botones táctiles (Palanca y Fuego): <strong id="lbl-btn-scale">100%</strong></span>
-                <input id="rng-btn-scale" type="range" min="0.7" max="1.5" step="0.05" value="1.0" />
-              </label>
-              <label class="slider-label">
-                <span>Tamaño del HUD en Celular: <strong id="lbl-mobile-hud-scale">90%</strong></span>
-                <input id="rng-mobile-hud-scale" type="range" min="0.75" max="1.15" step="0.05" value="0.90" />
-              </label>
-              <label class="switch-row">
-                <span>Disparo manual táctil (desactivar para auto-disparo)</span>
-                <input id="chk-mobile-manual-fire" type="checkbox" checked />
-              </label>
-            </div>
+            <div id="settings-tab-skills" class="settings-scroll hidden"></div>
 
-            <div id="card-profile-pc" class="lab-card profile-card">
-              <div class="row-between">
-                <span class="cyan-text small-label">⌨ PERFIL PC (PANTALLA Y RATÓN)</span>
-                <span id="badge-profile-pc" class="profile-badge">INACTIVO</span>
+            <div id="settings-scrollbar-rail" class="custom-scroll-rail" aria-label="Barra de desplazamiento de ajustes">
+              <button type="button" id="btn-settings-scroll-up" class="scroll-step-btn" aria-label="Desplazar arriba">▲</button>
+              <div id="settings-scrollbar-track" class="custom-scroll-track">
+                <div id="settings-scrollbar-thumb" class="custom-scroll-thumb"></div>
               </div>
-              <label class="slider-label">
-                <span>Cámara en PC (qué tanto se ve): <strong id="lbl-pc-cam-zoom">100%</strong></span>
-                <input id="rng-pc-cam-zoom" type="range" min="0.60" max="1.50" step="0.05" value="1.0" />
-              </label>
-              <div class="preset-row">
-                <button type="button" class="preset-btn" data-target="pc" data-zoom="0.75">🔭 Táctica</button>
-                <button type="button" class="preset-btn" data-target="pc" data-zoom="1.0">🎯 Óptima</button>
-                <button type="button" class="preset-btn" data-target="pc" data-zoom="1.25">🔍 Inmersiva</button>
-              </div>
-              <label class="slider-label">
-                <span>Tamaño del HUD en PC: <strong id="lbl-pc-hud-scale">100%</strong></span>
-                <input id="rng-pc-hud-scale" type="range" min="0.80" max="1.25" step="0.05" value="1.0" />
-              </label>
-              <div class="small-label muted-label">APUNTADO EN PC</div>
-              <div class="mode-toggle-row">
-                <button type="button" id="btn-pc-aim-mouse" class="mode-btn">🖱 Ratón</button>
-                <button type="button" id="btn-pc-aim-auto" class="mode-btn">🎯 Auto-apuntado</button>
-              </div>
-              <label class="switch-row">
-                <span>Disparo manual con clic / Espacio (desactivar para auto-disparo)</span>
-                <input id="chk-pc-manual-fire" type="checkbox" checked />
-              </label>
-              <label class="switch-row">
-                <span>Mostrar guía de teclas en pantalla</span>
-                <input id="chk-pc-hints" type="checkbox" checked />
-              </label>
-            </div>
-            <div class="lab-card">
-              <div class="amber-text small-label">🎨 ESTILO Y PERSONALIZACIÓN VISUAL</div>
-              <div id="hero-style-row" class="preset-row">
-                <button type="button" class="preset-btn style-btn" data-hero-style="CLASSIC">🟢 Clásico</button>
-                <button type="button" class="preset-btn style-btn" data-hero-style="NEON_CYBER">🔵 Neón</button>
-                <button type="button" class="preset-btn style-btn" data-hero-style="CRIMSON_VANGUARD">🔴 Carmesí</button>
-                <button type="button" class="preset-btn style-btn" data-hero-style="SOLAR_GOLD">🟡 Oro</button>
-              </div>
-            </div>
-            <div class="lab-card">
-              <div class="cyan-text small-label">AUDIO Y BANDA SONORA</div>
-              <label class="switch-row">
-                <span>Música (Selva / Jefes)</span>
-                <input id="chk-music-enabled" type="checkbox" checked />
-              </label>
-              <label class="slider-label">
-                <span>Volumen música: <strong id="lbl-music-vol">65%</strong></span>
-                <input id="rng-music-vol" type="range" min="0" max="1" step="0.05" value="0.65" />
-              </label>
-              <label class="switch-row">
-                <span>Efectos de sonido (SFX)</span>
-                <input id="chk-sfx-enabled" type="checkbox" checked />
-              </label>
-              <label class="slider-label">
-                <span>Volumen SFX: <strong id="lbl-sfx-vol">75%</strong></span>
-                <input id="rng-sfx-vol" type="range" min="0" max="1" step="0.05" value="0.75" />
-              </label>
-            </div>
-            <div class="lab-card">
-              <div class="row-between">
-                <div>
-                  <div class="emerald-text small-label">CUENTA Y SINCRONIZACIÓN</div>
-                  <div id="settings-account-label" class="muted-copy">Modo Local</div>
-                </div>
-                <div class="row-gap">
-                  <button type="button" id="btn-settings-google-signin" class="btn-outline cyan small hidden">Google Sign-In</button>
-                  <button type="button" id="btn-settings-signout" class="btn-outline crimson small hidden">Cerrar sesión</button>
-                </div>
-              </div>
+              <button type="button" id="btn-settings-scroll-down" class="scroll-step-btn" aria-label="Desplazar abajo">▼</button>
             </div>
           </div>
-          <div id="settings-tab-skills" class="settings-scroll hidden"></div>
-          <button type="button" id="btn-resume-settings" class="btn-emerald full">▶ REANUDAR COMBATE</button>
+          <button type="button" id="btn-resume-settings" class="btn-emerald full settings-resume-btn">▶ REANUDAR COMBATE</button>
         </div>
       </div>
 
