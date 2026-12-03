@@ -873,6 +873,9 @@ test('Co-op Host simulates multi-target AI, processes guest shots/pickups, and k
   const zombie = {
     ...sim.spawnSingleZombieForWave(1, PLAYER_SPAWN_X, PLAYER_SPAWN_Y, 0),
     id: 7100,
+    kind: 'ZOMBIE_SOLDIER',
+    hp: 100,
+    maxHp: 100,
     x: 2280,
     y: 1200,
     shootCooldownMs: 99999,
@@ -1198,4 +1201,42 @@ test('CoopManager connects separate devices via cross-device relay handshake and
 
   await guestMgr.leaveRoom();
   await hostMgr.leaveRoom();
+});
+
+test('ARMOR upgrade during Co-op downed state keeps player downed until respawn timer finishes', () => {
+  const sim = new GameSimulation();
+  sim.startCoopMatch('HOST');
+  sim.setCoopRemotePlayers([{
+    userId: 'guest_1',
+    playerName: 'Aliado',
+    hero: 'COMMANDO',
+    x: 1900,
+    y: 1200,
+    displayX: 1900,
+    displayY: 1200,
+    hp: 100,
+    maxHp: 100,
+    alive: true,
+  }]);
+  sim.state.enemies = [];
+  sim.state.waveRemainingToSpawn = 0;
+  sim.state.player.hp = 0;
+  sim.step(20, 1000);
+  assert.ok(sim.state.coopDownedMs > 0);
+  assert.equal(sim.state.player.hp, 0);
+
+  sim.state.pendingUpgradeCount = 1;
+  sim.openNextUpgradeDraft();
+  assert.equal(sim.state.pendingUpgradeChoices.length, 3);
+  sim.selectUpgradeCard({
+    id: 'armor_test',
+    rarity: { id: 'RARO', label: 'RARO', color: '#00E5FF' },
+    statKind: 'ARMOR',
+    title: 'Placa Compuesta',
+    badgeText: '+18 HP / ESC',
+    description: '',
+  });
+  assert.equal(sim.state.player.maxHp, 118);
+  assert.equal(sim.state.player.shield, 15);
+  assert.equal(sim.state.player.hp, 0, 'ARMOR must not heal downed HP before respawn countdown completes');
 });

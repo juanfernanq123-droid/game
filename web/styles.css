@@ -480,6 +480,11 @@ button {
   gap: 11px;
   overflow: hidden;
 }
+.modal-panel h2 {
+  margin: 0;
+  font-size: clamp(1rem, 2.2vw, 1.35rem);
+  line-height: 1.2;
+}
 
 /* Briefing */
 .briefing-panel {
@@ -661,10 +666,15 @@ button {
   to { opacity: 1; transform: scale(1) translateY(0); }
 }
 .upgrade-cards-grid {
+  flex: 1;
+  min-height: 0;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-content: start;
   gap: 10px;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
 }
 .upgrade-card-btn {
   background: var(--elevated);
@@ -678,7 +688,17 @@ button {
   gap: 8px;
   text-align: left;
   min-height: 155px;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.12s ease, background 0.15s ease, box-shadow 0.15s ease;
   animation: cardPopIn 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.upgrade-card-btn:hover {
+  background: #28362e;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.32);
+}
+.upgrade-card-btn:active {
+  transform: scale(0.97);
 }
 .upgrade-card-btn:nth-child(1) { animation-delay: 0.05s; }
 .upgrade-card-btn:nth-child(2) { animation-delay: 0.14s; }
@@ -749,6 +769,8 @@ button {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -786,6 +808,8 @@ button {
   flex-direction: column;
   gap: 9px;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
 }
 .ranking-list-col {
   flex: 1.25;
@@ -801,6 +825,8 @@ button {
 .ranking-list-scroll {
   flex: 1;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -826,6 +852,8 @@ button {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
@@ -840,7 +868,10 @@ button {
   justify-content: space-between;
   gap: 8px;
   text-align: left;
+  touch-action: manipulation;
+  transition: transform 0.12s ease, background 0.15s ease;
 }
+.hero-card:not(.disabled):active { transform: scale(0.98); }
 .hero-card.disabled { opacity: 0.65; cursor: not-allowed; }
 .hero-cta {
   width: 100%;
@@ -1252,7 +1283,7 @@ button {
 #app-root.force-landscape .briefing-banner { min-height: 82px; max-height: 112px; }
 #app-root.force-landscape .brand-title { font-size: 1.35rem; }
 #app-root.force-landscape .briefing-actions-secondary .btn-outline { min-height: 34px; font-size: 0.68rem; }
-#app-root.force-landscape .upgrade-card-btn { min-height: 120px; padding: 9px; }
+#app-root.force-landscape .upgrade-card-btn { min-height: 105px; padding: 9px; gap: 5px; }
 
 /* Native landscape mobile (iPhone/Android horizontal) compact layout */
 @media (max-height: 480px) and (max-width: 960px) {
@@ -1269,6 +1300,6 @@ button {
   .briefing-banner { min-height: 82px; max-height: 112px; }
   .brand-title { font-size: 1.35rem; }
   .briefing-actions-secondary .btn-outline { min-height: 34px; font-size: 0.68rem; }
-  .upgrade-card-btn { min-height: 120px; padding: 9px; }
+  .upgrade-card-btn { min-height: 105px; padding: 9px; gap: 5px; }
 }
 

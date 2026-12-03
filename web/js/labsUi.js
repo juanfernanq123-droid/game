@@ -92,6 +92,9 @@ export class LabModalController {
       bodyHtml = this._renderNomenclature(collected);
     }
 
+    const prevScrollTop = this.container.querySelector('.lab-scroll')?.scrollTop || 0;
+    const prevPtScrollLeft = this.container.querySelector('.pt-matrix-scroll')?.scrollLeft || 0;
+
     this.container.innerHTML = `
       <div class="lab-shell" style="border-color: ${labDef.accentColor}">
         <div class="lab-topbar">
@@ -109,6 +112,11 @@ export class LabModalController {
         </div>
       </div>
     `;
+
+    const nextScroll = this.container.querySelector('.lab-scroll');
+    if (nextScroll && prevScrollTop > 0) nextScroll.scrollTop = prevScrollTop;
+    const nextPt = this.container.querySelector('.pt-matrix-scroll');
+    if (nextPt && prevPtScrollLeft > 0) nextPt.scrollLeft = prevPtScrollLeft;
 
     this._bindEvents(labType, simState);
   }

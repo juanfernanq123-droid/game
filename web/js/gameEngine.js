@@ -1001,16 +1001,17 @@ export class GameSimulation {
         break;
       }
       case 'ARMOR': {
+        const canHeal = p.hp > 0;
         if (r === 'COMUN') {
           p.maxHp = Math.min(350, p.maxHp + 10);
-          p.hp = Math.min(p.maxHp, p.hp + 15);
+          if (canHeal) p.hp = Math.min(p.maxHp, p.hp + 15);
         } else if (r === 'RARO') {
           p.maxHp = Math.min(350, p.maxHp + 18);
-          p.hp = Math.min(p.maxHp, p.hp + 25);
+          if (canHeal) p.hp = Math.min(p.maxHp, p.hp + 25);
           p.shield = Math.min(120, p.shield + 15);
         } else {
           p.maxHp = Math.min(350, p.maxHp + 28);
-          p.hp = Math.min(p.maxHp, p.hp + 40);
+          if (canHeal) p.hp = Math.min(p.maxHp, p.hp + 40);
           p.shield = Math.min(120, p.shield + 28);
         }
         break;
