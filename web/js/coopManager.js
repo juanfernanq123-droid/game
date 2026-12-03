@@ -32,34 +32,38 @@ export function normalizeRoomCode(raw) {
     .slice(0, 12);
 }
 
-export function serializeEnemies(enemies) {
-  return JSON.stringify(
-    (enemies || []).slice(0, 60).map((e) => ({
-      id: e.id,
-      k: e.kind,
-      f: e.faction || 'ZOMBIE',
-      b: e.bossKind || null,
-      x: round1(e.x),
-      y: round1(e.y),
-      hp: Math.round(e.hp),
-      mh: Math.round(e.maxHp),
-      fr: Boolean(e.facingRight),
-      sc: Math.round(e.shootCooldownMs || 0),
-      wp: round2(e.walkPhase || 0),
-      hf: Math.round(e.hitFlashMs || 0),
-      fa: Boolean(e.forceFieldActive),
-      fh: Math.round(e.forceFieldHp || 0),
-      fm: Math.round(e.forceFieldMaxHp || 0),
-      sr: Math.round(e.shieldRechargeMs || 0),
-      at: Math.round(e.abilityTimerMs || 0),
-      bo: round2(e.bohrOrbitAngle || 0),
-    }))
-  );
+export function encodeCompactEnemies(enemies) {
+  return (enemies || []).slice(0, 60).map((e) => ({
+    id: e.id,
+    k: e.kind,
+    f: e.faction || 'ZOMBIE',
+    b: e.bossKind || null,
+    x: round1(e.x),
+    y: round1(e.y),
+    vx: Math.round(e.vx || 0),
+    vy: Math.round(e.vy || 0),
+    hp: Math.round(e.hp),
+    mh: Math.round(e.maxHp),
+    fr: Boolean(e.facingRight),
+    sc: Math.round(e.shootCooldownMs || 0),
+    wp: round2(e.walkPhase || 0),
+    hf: Math.round(e.hitFlashMs || 0),
+    fa: Boolean(e.forceFieldActive),
+    fh: Math.round(e.forceFieldHp || 0),
+    fm: Math.round(e.forceFieldMaxHp || 0),
+    sr: Math.round(e.shieldRechargeMs || 0),
+    at: Math.round(e.abilityTimerMs || 0),
+    bo: round2(e.bohrOrbitAngle || 0),
+  }));
 }
 
-export function deserializeEnemies(rawJson) {
+export function serializeEnemies(enemies) {
+  return JSON.stringify(encodeCompactEnemies(enemies));
+}
+
+export function deserializeEnemies(rawInput) {
   try {
-    const arr = JSON.parse(rawJson || '[]');
+    const arr = Array.isArray(rawInput) ? rawInput : JSON.parse(rawInput || '[]');
     if (!Array.isArray(arr)) return [];
     return arr.map((e) => ({
       id: Number(e.id),
@@ -68,6 +72,8 @@ export function deserializeEnemies(rawJson) {
       bossKind: e.b || null,
       x: Number(e.x || 0),
       y: Number(e.y || 0),
+      vx: Number(e.vx || 0),
+      vy: Number(e.vy || 0),
       hp: Number(e.hp || 1),
       maxHp: Number(e.mh || 1),
       facingRight: Boolean(e.fr),
@@ -89,9 +95,9 @@ export function deserializeEnemies(rawJson) {
   }
 }
 
-export function serializeProjectiles(projectiles) {
-  return JSON.stringify(
-    (projectiles || []).slice(0, 140).map((p) => ({
+export function encodeCompactProjectiles(projectiles) {
+  return (projectiles || []).slice(0, 140).map((p) => {
+    const out = {
       id: p.id,
       x: round1(p.x),
       y: round1(p.y),
@@ -105,13 +111,19 @@ export function serializeProjectiles(projectiles) {
       k: p.kind || 'STANDARD',
       pc: round2(p.pierceChance || 0),
       oid: p.ownerId || null,
-    }))
-  );
+    };
+    if (p.csid) out.csid = p.csid;
+    return out;
+  });
 }
 
-export function deserializeProjectiles(rawJson) {
+export function serializeProjectiles(projectiles) {
+  return JSON.stringify(encodeCompactProjectiles(projectiles));
+}
+
+export function deserializeProjectiles(rawInput) {
   try {
-    const arr = JSON.parse(rawJson || '[]');
+    const arr = Array.isArray(rawInput) ? rawInput : JSON.parse(rawInput || '[]');
     if (!Array.isArray(arr)) return [];
     return arr.map((p) => ({
       id: Number(p.id),
@@ -127,28 +139,31 @@ export function deserializeProjectiles(rawJson) {
       kind: p.k || 'STANDARD',
       pierceChance: Number(p.pc || 0),
       ownerId: p.oid || null,
+      csid: p.csid || null,
     }));
   } catch {
     return [];
   }
 }
 
-export function serializePickups(pickups) {
-  return JSON.stringify(
-    (pickups || []).slice(0, 50).map((p) => ({
-      id: p.id,
-      x: round1(p.x),
-      y: round1(p.y),
-      k: p.kind,
-      s: p.elementSymbol || null,
-      a: Math.round(p.ageMs || 0),
-    }))
-  );
+export function encodeCompactPickups(pickups) {
+  return (pickups || []).slice(0, 50).map((p) => ({
+    id: p.id,
+    x: round1(p.x),
+    y: round1(p.y),
+    k: p.kind,
+    s: p.elementSymbol || null,
+    a: Math.round(p.ageMs || 0),
+  }));
 }
 
-export function deserializePickups(rawJson) {
+export function serializePickups(pickups) {
+  return JSON.stringify(encodeCompactPickups(pickups));
+}
+
+export function deserializePickups(rawInput) {
   try {
-    const arr = JSON.parse(rawJson || '[]');
+    const arr = Array.isArray(rawInput) ? rawInput : JSON.parse(rawInput || '[]');
     if (!Array.isArray(arr)) return [];
     return arr.map((p) => ({
       id: Number(p.id),
@@ -163,23 +178,25 @@ export function deserializePickups(rawJson) {
   }
 }
 
-export function serializeExplosions(explosions) {
-  return JSON.stringify(
-    (explosions || []).slice(0, 30).map((e) => ({
-      id: e.id,
-      x: round1(e.x),
-      y: round1(e.y),
-      c: e.color || '#FF5722',
-      mr: Math.round(e.maxRadius || 32),
-      a: Math.round(e.ageMs || 0),
-      dm: Math.round(e.durationMs || 280),
-    }))
-  );
+export function encodeCompactExplosions(explosions) {
+  return (explosions || []).slice(0, 30).map((e) => ({
+    id: e.id,
+    x: round1(e.x),
+    y: round1(e.y),
+    c: e.color || '#FF5722',
+    mr: Math.round(e.maxRadius || 32),
+    a: Math.round(e.ageMs || 0),
+    dm: Math.round(e.durationMs || 280),
+  }));
 }
 
-export function deserializeExplosions(rawJson) {
+export function serializeExplosions(explosions) {
+  return JSON.stringify(encodeCompactExplosions(explosions));
+}
+
+export function deserializeExplosions(rawInput) {
   try {
-    const arr = JSON.parse(rawJson || '[]');
+    const arr = Array.isArray(rawInput) ? rawInput : JSON.parse(rawInput || '[]');
     if (!Array.isArray(arr)) return [];
     return arr.map((e) => ({
       id: Number(e.id),
@@ -195,18 +212,27 @@ export function deserializeExplosions(rawJson) {
   }
 }
 
+const RTC_CONFIG = {
+  iceServers: [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' },
+  ],
+};
+
 export class CoopManager {
   constructor(cloudService, {
     onWorldSnapshot = () => {},
     onGuestEvents = () => {},
     onStatusChange = () => {},
     relayFactory = null,
+    rtcEnabled = true,
   } = {}) {
     this.cloud = cloudService;
     this.onWorldSnapshot = onWorldSnapshot;
     this.onGuestEvents = onGuestEvents;
     this.onStatusChange = onStatusChange;
     this._relayFactory = relayFactory;
+    this._rtcEnabled = rtcEnabled && typeof RTCPeerConnection !== 'undefined';
 
     this.active = false;
     this.transport = null; // 'firebase' | 'relay' | 'broadcast'
@@ -219,6 +245,8 @@ export class CoopManager {
     this.worldTick = 1;
     this.createdAtServerValue = null;
     this.error = null;
+    this.p2pConnected = false;
+    this.rttMs = null;
 
     this.playersById = new Map();
     this.pendingShotsQueue = []; // Guest outgoing shots waiting to be acked by host
@@ -232,11 +260,20 @@ export class CoopManager {
     this._bc = null;
     this._relay = null;
     this._relayConnected = false;
+    this._peers = new Map();
+    this._rttTimer = null;
     this._lastPlayerPushMs = 0;
     this._lastWorldPushMs = 0;
     this._lastRoomCreatedAt = null;
     this._lastHostSnapshot = null;
     this._pendingPingResolve = null;
+    this._lastSentElemCount = -1;
+    this._lastSentWave = -1;
+    this._lastSentUpgradePaused = false;
+    this._lastSentAwaitingUpgrade = false;
+    this._lastSentAlive = true;
+    this._lastWorldTickSeen = 0;
+    this._lastPlayerName = '';
   }
 
   isHost() {
@@ -278,7 +315,13 @@ export class CoopManager {
       return 'Modo Local (pestañas del mismo navegador)';
     }
     if (this.transport === 'firebase') return 'Firebase Nube (Tiempo Real)';
-    if (this._relayConnected) return 'Multi-Dispositivo (En Línea)';
+    if (this.p2pConnected) {
+      return this.rttMs != null ? `P2P Directo (${this.rttMs} ms)` : 'P2P Directo (Ultra Rápido)';
+    }
+    if (this._relayConnected) {
+      const rtt = this.rttMs ?? this._relay?.brokerRttMs;
+      return rtt != null ? `Multi-Dispositivo (${rtt} ms)` : 'Multi-Dispositivo (En Línea)';
+    }
     return 'Sala Local (Pestañas)';
   }
 
@@ -301,10 +344,12 @@ export class CoopManager {
     if (!this.isGuest() || this.status !== 'PLAYING' || !shots?.length) return;
     const myId = this.getMyId().slice(0, 6);
     const now = Date.now();
+    const freshBatch = [];
     for (const s of shots) {
       this.shotSeq += 1;
-      this.pendingShotsQueue.push({
+      const item = {
         sid: `${myId}_${this.shotSeq}`,
+        csid: s.csid || null,
         ts: now,
         x: round1(s.x),
         y: round1(s.y),
@@ -317,10 +362,24 @@ export class CoopManager {
         pc: round2(s.pierceChance || 0),
         bs: round2(s.blastScale || 1),
         tb: round2(s.trackingBoost || 1),
+      };
+      this.pendingShotsQueue.push(item);
+      freshBatch.push(item);
+    }
+    this.pendingShotsQueue = this.pendingShotsQueue.filter((s) => now - s.ts < 1100).slice(-24);
+    this._lastPlayerPushMs = 0;
+
+    if (this.transport !== 'firebase') {
+      this._postRealtimeMsg({
+        type: 'GUEST_EVENTS',
+        payload: {
+          userId: this.getMyId(),
+          playerName: this._lastPlayerName || 'Aliado',
+          shots: freshBatch,
+          claims: [],
+        },
       });
     }
-    this.pendingShotsQueue = this.pendingShotsQueue.filter((s) => now - s.ts < 1400).slice(-24);
-    this._lastPlayerPushMs = 0;
   }
 
   queueGuestPickupClaim(pickupId) {
@@ -329,6 +388,17 @@ export class CoopManager {
       this.pendingClaimIds.push(pickupId);
       if (this.pendingClaimIds.length > 20) this.pendingClaimIds.shift();
       this._lastPlayerPushMs = 0;
+      if (this.transport !== 'firebase') {
+        this._postRealtimeMsg({
+          type: 'GUEST_EVENTS',
+          payload: {
+            userId: this.getMyId(),
+            playerName: this._lastPlayerName || 'Aliado',
+            shots: [],
+            claims: [pickupId],
+          },
+        });
+      }
     }
   }
 
@@ -337,6 +407,7 @@ export class CoopManager {
     const code = generateRoomCode();
     const uid = this.getMyId();
     const cleanName = String(playerName || '').trim().slice(0, 40) || `Anfitrión ${uid.slice(-4)}`;
+    this._lastPlayerName = cleanName;
 
     this.error = null;
     this.roomCode = code;
@@ -346,6 +417,14 @@ export class CoopManager {
     this.status = 'LOBBY';
     this.ready = true;
     this.worldTick = 1;
+    this.p2pConnected = false;
+    this.rttMs = null;
+    this._lastSentElemCount = -1;
+    this._lastSentWave = -1;
+    this._lastSentUpgradePaused = false;
+    this._lastSentAwaitingUpgrade = false;
+    this._lastSentAlive = true;
+    this._lastWorldTickSeen = 0;
     this.processedGuestShotIds.clear();
     this.processedGuestClaimIds.clear();
     this.playersById.clear();
@@ -358,6 +437,9 @@ export class CoopManager {
       lastClearedBossWave: 0,
       enemiesDefeated: 0,
       score: 0,
+      teamUpgradeRound: 0,
+      coopUpgradePaused: false,
+      coopWaitingNames: [],
       collectedElements: new Set(),
       unlockedBossHeroes: new Set(),
       enemies: [],
@@ -391,14 +473,15 @@ export class CoopManager {
       }
     }
 
-    // Cross-device MQTT-over-WSS relay + same-browser BroadcastChannel
+    // Cross-device MQTT-over-WSS relay + same-browser BroadcastChannel + WebRTC upgrade
     this.transport = 'relay';
     this.active = true;
     this._attachBroadcastChannel(code);
     await this._attachRelay(code);
+    this._startRttLoop();
     this._lastHostSnapshot = this._buildRoomPayload(lobbyPreviewState, cleanName, true, null, 'LOBBY');
     await this.publishLocalPlayer(lobbyPreviewState, cleanName, true);
-    this._postRealtimeMsg({ type: 'WORLD_STATE', payload: this._lastHostSnapshot });
+    this._postRealtimeMsg({ type: 'WORLD_STATE', payload: this._buildRealtimeWorldPayload(lobbyPreviewState, true, 'LOBBY') });
     this.onStatusChange();
     return {
       ok: true,
@@ -417,10 +500,16 @@ export class CoopManager {
 
     const uid = this.getMyId();
     const cleanName = String(playerName || '').trim().slice(0, 40) || `Aliado ${uid.slice(-4)}`;
+    this._lastPlayerName = cleanName;
     this.error = null;
     this.roomCode = code;
     this.role = 'GUEST';
     this.ready = true;
+    this.p2pConnected = false;
+    this.rttMs = null;
+    this._lastSentAwaitingUpgrade = false;
+    this._lastSentAlive = true;
+    this._lastWorldTickSeen = 0;
     this.playersById.clear();
     this.pendingShotsQueue = [];
     this.pendingClaimIds = [];
@@ -469,8 +558,9 @@ export class CoopManager {
     this.active = true;
     this._attachBroadcastChannel(code);
     await this._attachRelay(code);
+    this._startRttLoop();
 
-    const waitMs = this._relayConnected ? 2400 : 750;
+    const waitMs = this._relayConnected ? 2600 : 800;
     const handshake = await new Promise((resolve) => {
       let retryTimer = null;
       const timer = setTimeout(() => {
@@ -490,7 +580,7 @@ export class CoopManager {
           if (this._pendingPingResolve) {
             this._postRealtimeMsg({ type: 'PING_ROOM', roomCode: code });
           }
-        }, 450);
+        }, 420);
       }
     });
 
@@ -522,6 +612,7 @@ export class CoopManager {
     if (!this.isHost() || !this.roomCode) return;
     this.status = 'PLAYING';
     this.worldTick = 1;
+    this._lastWorldTickSeen = 0;
     this.processedGuestShotIds.clear();
     this.processedGuestClaimIds.clear();
     await this.publishLocalPlayer(simState, this.hostName, true);
@@ -550,13 +641,18 @@ export class CoopManager {
       this._unsubPlayers();
       this._unsubPlayers = null;
     }
-    if (this._bc || this._relay) {
+    if (this._rttTimer) {
+      clearInterval(this._rttTimer);
+      this._rttTimer = null;
+    }
+    if (this._bc || this._relay || this._peers.size) {
       try {
         this._postRealtimeMsg({ type: 'PLAYER_LEFT', userId: uid });
       } catch {
         // Ignore send errors
       }
     }
+    this._closeAllPeers();
     if (this._bc) {
       try { this._bc.close(); } catch {}
       this._bc = null;
@@ -566,6 +662,8 @@ export class CoopManager {
       this._relay = null;
     }
     this._relayConnected = false;
+    this.p2pConnected = false;
+    this.rttMs = null;
 
     if (prevCode && prevTransport === 'firebase' && this.cloud._db && this.cloud._fb && this.cloud.currentUser) {
       try {
@@ -611,6 +709,9 @@ export class CoopManager {
       enemiesDefeated: clamp(Math.round(simState.enemiesDefeated || 0), 0, 1000000),
       score: clamp(Math.round(simState.score || 0), 0, 100000000),
       worldTick: Math.max(1, Math.round(this.worldTick)),
+      teamUpgradeRound: Math.max(0, Math.round(simState.teamUpgradeRound || 0)),
+      coopUpgradePaused: Boolean(simState.coopUpgradePaused),
+      coopWaitingNames: Array.isArray(simState.coopWaitingNames) ? simState.coopWaitingNames.slice(0, 6) : [],
       collectedElements: [...(simState.collectedElements || [])].slice(0, 118),
       unlockedBossHeroes: [...(simState.unlockedBossHeroes || [])].slice(0, 10),
       bannerAnnouncement: String(simState.bannerAnnouncement || '').slice(0, 180),
@@ -628,13 +729,56 @@ export class CoopManager {
     return payload;
   }
 
-  _buildPlayerPayload(simState, playerName, serverTimestampFn) {
+  _buildRealtimeWorldPayload(simState, includeFullCollections = false, forcedStatus = null) {
+    const status = forcedStatus || (this.status === 'LOBBY' ? 'LOBBY' : simState.phase === 'GAME_OVER' ? 'GAME_OVER' : 'PLAYING');
+    const elemsSize = simState.collectedElements?.size || 0;
+    const sendElems = includeFullCollections || elemsSize !== this._lastSentElemCount || (this.worldTick % 16 === 0);
+    if (sendElems) this._lastSentElemCount = elemsSize;
+
+    const payload = {
+      roomCode: this.roomCode,
+      hostId: this.getMyId(),
+      hostName: String(this.hostName || 'Anfitrión').slice(0, 40),
+      status,
+      waveNumber: Math.max(1, Math.round(simState.waveNumber || 1)),
+      waveRemainingToSpawn: clamp(Math.round(simState.waveRemainingToSpawn || 0), 0, 500),
+      bossesDefeatedCount: clamp(Math.round(simState.bossesDefeatedCount || 0), 0, 1000),
+      lastClearedBossWave: clamp(Math.round(simState.lastClearedBossWave || 0), 0, 10000),
+      enemiesDefeated: clamp(Math.round(simState.enemiesDefeated || 0), 0, 1000000),
+      score: clamp(Math.round(simState.score || 0), 0, 100000000),
+      worldTick: Math.max(1, Math.round(this.worldTick)),
+      teamUpgradeRound: Math.max(0, Math.round(simState.teamUpgradeRound || 0)),
+      coopUpgradePaused: Boolean(simState.coopUpgradePaused),
+      coopWaitingNames: Array.isArray(simState.coopWaitingNames) ? simState.coopWaitingNames.slice(0, 6) : [],
+      unlockedBossHeroes: [...(simState.unlockedBossHeroes || [])].slice(0, 10),
+      bannerAnnouncement: simState.bannerAnnouncement ? String(simState.bannerAnnouncement).slice(0, 180) : null,
+      enemies: encodeCompactEnemies(simState.enemies),
+      projectiles: encodeCompactProjectiles(simState.projectiles),
+      pickups: encodeCompactPickups(simState.pickups),
+      explosions: encodeCompactExplosions(simState.explosions),
+      updatedAt: Date.now(),
+    };
+    if (sendElems) {
+      payload.collectedElements = [...(simState.collectedElements || [])].slice(0, 118);
+    }
+    return payload;
+  }
+
+  _buildPlayerPayload(simState, playerName, serverTimestampFn, compactRealtime = false) {
     const p = simState.player;
     const uid = this.getMyId();
     const alive = this.status === 'LOBBY'
       ? true
       : simState.phase !== 'GAME_OVER' && p.hp > 0 && !simState.coopDownedMs;
-    return {
+    const awaitingUpgrade =
+      this.status === 'PLAYING' &&
+      simState.phase === 'PLAYING' &&
+      (
+        (simState.pendingUpgradeChoices && simState.pendingUpgradeChoices.length > 0) ||
+        ((simState.pendingUpgradeCount || 0) > 0 && (simState.upgradeAlertTimerMs || 0) <= 0)
+      );
+
+    const base = {
       userId: uid,
       playerName: String(playerName || '').trim().slice(0, 40) || `Soldado ${uid.slice(-4)}`,
       hero: String(p.hero || 'COMMANDO').slice(0, 32),
@@ -656,10 +800,74 @@ export class CoopManager {
       kills: clamp(Math.round(simState.enemiesDefeated || 0), 0, 1000000),
       alive,
       ready: this.isHost() ? true : Boolean(this.ready),
-      pendingShotsJson: JSON.stringify(this.pendingShotsQueue).slice(0, 31900),
-      claimPickupIdsJson: JSON.stringify(this.pendingClaimIds).slice(0, 7900),
+      awaitingUpgrade,
+      pendingUpgradeCount: Math.max(0, Math.round(simState.pendingUpgradeCount || 0)),
       updatedAt: serverTimestampFn ? serverTimestampFn() : Date.now(),
     };
+    if (compactRealtime) {
+      if (this.pendingShotsQueue.length) base.pendingShots = this.pendingShotsQueue;
+      if (this.pendingClaimIds.length) base.claimPickupIds = this.pendingClaimIds;
+    } else {
+      base.pendingShotsJson = JSON.stringify(this.pendingShotsQueue).slice(0, 31900);
+      base.claimPickupIdsJson = JSON.stringify(this.pendingClaimIds).slice(0, 7900);
+    }
+    return base;
+  }
+
+  _ingestGuestShotsAndClaims(playerId, playerName, rawShots, rawClaims) {
+    if (!this.isHost() || this.status !== 'PLAYING' || !playerId || playerId === this.getMyId()) return;
+    const freshShots = [];
+    const freshClaims = [];
+    try {
+      const shots = Array.isArray(rawShots) ? rawShots : JSON.parse(rawShots || '[]');
+      if (Array.isArray(shots)) {
+        for (const s of shots) {
+          if (!s?.sid || this.processedGuestShotIds.has(s.sid)) continue;
+          this.processedGuestShotIds.add(s.sid);
+          if (this.processedGuestShotIds.size > 600) {
+            const first = this.processedGuestShotIds.values().next().value;
+            this.processedGuestShotIds.delete(first);
+          }
+          freshShots.push({
+            x: Number(s.x),
+            y: Number(s.y),
+            vx: Number(s.vx),
+            vy: Number(s.vy),
+            damage: Number(s.d || 20),
+            color: s.c || '#FFD54F',
+            radius: Number(s.r || 6),
+            kind: s.k || 'STANDARD',
+            pierceChance: Number(s.pc || 0),
+            blastScale: Number(s.bs || 1),
+            trackingBoost: Number(s.tb || 1),
+            ownerId: playerId,
+            csid: s.csid || null,
+          });
+        }
+      }
+    } catch {
+      // Ignore malformed guest shots
+    }
+    try {
+      const claims = Array.isArray(rawClaims) ? rawClaims : JSON.parse(rawClaims || '[]');
+      if (Array.isArray(claims)) {
+        for (const pid of claims) {
+          if (this.processedGuestClaimIds.has(pid)) continue;
+          this.processedGuestClaimIds.add(pid);
+          freshClaims.push(Number(pid));
+        }
+      }
+    } catch {
+      // Ignore malformed claims
+    }
+    if (freshShots.length || freshClaims.length) {
+      this.onGuestEvents({
+        playerId,
+        playerName,
+        shots: freshShots,
+        claimPickupIds: freshClaims,
+      });
+    }
   }
 
   _ingestRemotePlayer(data) {
@@ -668,63 +876,24 @@ export class CoopManager {
     const now = Date.now();
     const record = {
       ...data,
+      awaitingUpgrade: Boolean(data.awaitingUpgrade),
       displayX: prev ? prev.displayX : data.x,
       displayY: prev ? prev.displayY : data.y,
       localSeenAtMs: now,
     };
     this.playersById.set(data.userId, record);
 
-    if (this.isHost() && this.status === 'PLAYING' && data.userId !== this.getMyId()) {
-      const freshShots = [];
-      const freshClaims = [];
-      try {
-        const shots = JSON.parse(data.pendingShotsJson || '[]');
-        if (Array.isArray(shots)) {
-          for (const s of shots) {
-            if (!s?.sid || this.processedGuestShotIds.has(s.sid)) continue;
-            this.processedGuestShotIds.add(s.sid);
-            if (this.processedGuestShotIds.size > 600) {
-              const first = this.processedGuestShotIds.values().next().value;
-              this.processedGuestShotIds.delete(first);
-            }
-            freshShots.push({
-              x: Number(s.x),
-              y: Number(s.y),
-              vx: Number(s.vx),
-              vy: Number(s.vy),
-              damage: Number(s.d || 20),
-              color: s.c || '#FFD54F',
-              radius: Number(s.r || 6),
-              kind: s.k || 'STANDARD',
-              pierceChance: Number(s.pc || 0),
-              blastScale: Number(s.bs || 1),
-              trackingBoost: Number(s.tb || 1),
-              ownerId: data.userId,
-            });
-          }
-        }
-      } catch {
-        // Ignore malformed guest shots
+    if (data.userId !== this.getMyId()) {
+      if (this.isHost() && this._rtcEnabled && !this._peers.has(data.userId) && this.transport !== 'firebase') {
+        this._ensurePeerConnection(data.userId, true);
       }
-      try {
-        const claims = JSON.parse(data.claimPickupIdsJson || '[]');
-        if (Array.isArray(claims)) {
-          for (const pid of claims) {
-            if (this.processedGuestClaimIds.has(pid)) continue;
-            this.processedGuestClaimIds.add(pid);
-            freshClaims.push(Number(pid));
-          }
-        }
-      } catch {
-        // Ignore malformed claims
-      }
-      if (freshShots.length || freshClaims.length) {
-        this.onGuestEvents({
-          playerId: data.userId,
-          playerName: data.playerName,
-          shots: freshShots,
-          claimPickupIds: freshClaims,
-        });
+      if (this.isHost() && this.status === 'PLAYING') {
+        this._ingestGuestShotsAndClaims(
+          data.userId,
+          data.playerName,
+          data.pendingShots ?? data.pendingShotsJson,
+          data.claimPickupIds ?? data.claimPickupIdsJson
+        );
       }
     }
   }
@@ -737,6 +906,12 @@ export class CoopManager {
     this.status = roomData.status || 'LOBBY';
 
     if (this.isGuest()) {
+      const tick = Number(roomData.worldTick || 0);
+      if (this.status === 'PLAYING' && tick > 0 && tick < this._lastWorldTickSeen && this._lastWorldTickSeen - tick < 500) {
+        return; // Drop out-of-order stale UDP/WebRTC world frame
+      }
+      if (tick > 0) this._lastWorldTickSeen = tick;
+
       this.onWorldSnapshot({
         status: this.status,
         waveNumber: Number(roomData.waveNumber || 1),
@@ -745,14 +920,17 @@ export class CoopManager {
         lastClearedBossWave: Number(roomData.lastClearedBossWave || 0),
         enemiesDefeated: Math.max(0, Number(roomData.enemiesDefeated || 0)),
         score: Math.max(0, Number(roomData.score || 0)),
-        worldTick: Number(roomData.worldTick || 0),
-        collectedElements: Array.isArray(roomData.collectedElements) ? roomData.collectedElements : [],
+        worldTick: tick,
+        teamUpgradeRound: Number(roomData.teamUpgradeRound || 0),
+        coopUpgradePaused: Boolean(roomData.coopUpgradePaused),
+        coopWaitingNames: Array.isArray(roomData.coopWaitingNames) ? roomData.coopWaitingNames : [],
+        collectedElements: Array.isArray(roomData.collectedElements) ? roomData.collectedElements : null,
         unlockedBossHeroes: Array.isArray(roomData.unlockedBossHeroes) ? roomData.unlockedBossHeroes : [],
         bannerAnnouncement: roomData.bannerAnnouncement || null,
-        enemies: deserializeEnemies(roomData.enemiesJson),
-        projectiles: deserializeProjectiles(roomData.projectilesJson),
-        pickups: deserializePickups(roomData.pickupsJson),
-        explosions: deserializeExplosions(roomData.explosionsJson),
+        enemies: deserializeEnemies(roomData.enemies ?? roomData.enemiesJson),
+        projectiles: deserializeProjectiles(roomData.projectiles ?? roomData.projectilesJson),
+        pickups: deserializePickups(roomData.pickups ?? roomData.pickupsJson),
+        explosions: deserializeExplosions(roomData.explosions ?? roomData.explosionsJson),
       });
     }
   }
@@ -798,7 +976,132 @@ export class CoopManager {
     );
   }
 
-  _postRealtimeMsg(msg) {
+  _updateP2pConnectedFlag() {
+    let anyOpen = false;
+    for (const peer of this._peers.values()) {
+      if (peer.dcFast?.readyState === 'open' || peer.dcReliable?.readyState === 'open') {
+        anyOpen = true;
+        break;
+      }
+    }
+    if (anyOpen !== this.p2pConnected) {
+      this.p2pConnected = anyOpen;
+      this.onStatusChange();
+    }
+  }
+
+  _wireDataChannel(peer, channel, kind) {
+    if (kind === 'fast') peer.dcFast = channel;
+    else peer.dcReliable = channel;
+
+    channel.onopen = () => {
+      this._updateP2pConnectedFlag();
+    };
+    channel.onclose = () => {
+      this._updateP2pConnectedFlag();
+    };
+    channel.onmessage = (event) => {
+      try {
+        const parsed = JSON.parse(event.data);
+        this._handleRealtimeMsg(parsed);
+      } catch {
+        // Ignore malformed frame
+      }
+    };
+  }
+
+  async _ensurePeerConnection(peerId, isOfferer) {
+    if (!this._rtcEnabled || !peerId || peerId === this.getMyId()) return null;
+    if (this._peers.has(peerId)) return this._peers.get(peerId);
+
+    let pc;
+    try {
+      pc = new RTCPeerConnection(RTC_CONFIG);
+    } catch {
+      return null;
+    }
+
+    const peer = {
+      id: peerId,
+      pc,
+      dcFast: null,
+      dcReliable: null,
+      pendingIce: [],
+    };
+    this._peers.set(peerId, peer);
+
+    pc.onicecandidate = (e) => {
+      if (e.candidate) {
+        this._postSignalingMsg({
+          type: 'RTC_ICE',
+          targetId: peerId,
+          candidate: e.candidate.toJSON ? e.candidate.toJSON() : e.candidate,
+        });
+      }
+    };
+
+    pc.onconnectionstatechange = () => {
+      const st = pc.connectionState;
+      if (st === 'failed' || st === 'closed') {
+        this._closePeer(peerId);
+      }
+    };
+
+    if (isOfferer) {
+      const dcRel = pc.createDataChannel('mc-rel', { ordered: true });
+      const dcFast = pc.createDataChannel('mc-fast', { ordered: false, maxRetransmits: 0 });
+      this._wireDataChannel(peer, dcRel, 'reliable');
+      this._wireDataChannel(peer, dcFast, 'fast');
+      try {
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        this._postSignalingMsg({
+          type: 'RTC_OFFER',
+          targetId: peerId,
+          sdp: pc.localDescription,
+        });
+      } catch {
+        this._closePeer(peerId);
+        return null;
+      }
+    } else {
+      pc.ondatachannel = (event) => {
+        const ch = event.channel;
+        this._wireDataChannel(peer, ch, ch.label === 'mc-fast' ? 'fast' : 'reliable');
+      };
+    }
+
+    return peer;
+  }
+
+  _closePeer(peerId) {
+    const peer = this._peers.get(peerId);
+    if (!peer) return;
+    this._peers.delete(peerId);
+    try { peer.dcFast?.close(); } catch {}
+    try { peer.dcReliable?.close(); } catch {}
+    try { peer.pc?.close(); } catch {}
+    this._updateP2pConnectedFlag();
+  }
+
+  _closeAllPeers() {
+    for (const peerId of [...this._peers.keys()]) {
+      this._closePeer(peerId);
+    }
+  }
+
+  _startRttLoop() {
+    if (this._rttTimer) clearInterval(this._rttTimer);
+    if (this.transport === 'firebase') return;
+    this._rttTimer = setInterval(() => {
+      if (!this.active) return;
+      if (this.getRemotePlayers().length > 0) {
+        this._postRealtimeMsg({ type: 'RTT_PING', ts: Date.now() }, { preferFast: true });
+      }
+    }, 1500);
+  }
+
+  _postSignalingMsg(msg) {
     const envelope = { ...msg, senderId: this.getMyId() };
     if (this._bc) {
       try { this._bc.postMessage(envelope); } catch {}
@@ -808,18 +1111,120 @@ export class CoopManager {
     }
   }
 
+  _postRealtimeMsg(msg, { preferFast = false } = {}) {
+    const envelope = { ...msg, senderId: this.getMyId() };
+    const isHighFreq = preferFast || msg.type === 'WORLD_STATE' || msg.type === 'PLAYER_STATE' || msg.type === 'RTT_PING' || msg.type === 'RTT_PONG';
+
+    let deliveredToAllViaP2p = false;
+    if (this.p2pConnected && this._peers.size > 0) {
+      const json = JSON.stringify(envelope);
+      const remotes = this.getRemotePlayers();
+      let sentCount = 0;
+      for (const peer of this._peers.values()) {
+        const ch = isHighFreq
+          ? (peer.dcFast?.readyState === 'open' ? peer.dcFast : peer.dcReliable)
+          : (peer.dcReliable?.readyState === 'open' ? peer.dcReliable : peer.dcFast);
+        if (ch && ch.readyState === 'open') {
+          try {
+            ch.send(json);
+            sentCount += 1;
+          } catch {}
+        }
+      }
+      deliveredToAllViaP2p = remotes.length > 0 && sentCount >= remotes.length;
+    }
+
+    if (!deliveredToAllViaP2p) {
+      if (this._bc) {
+        try { this._bc.postMessage(envelope); } catch {}
+      }
+      if (this._relay && this._relay.connected) {
+        this._relay.publish(envelope);
+      }
+    }
+  }
+
+  async _handleRtcSignal(msg) {
+    if (!this._rtcEnabled || msg.targetId !== this.getMyId()) return;
+    if (msg.type === 'RTC_OFFER' && msg.sdp) {
+      if (this._peers.has(msg.senderId)) {
+        this._closePeer(msg.senderId);
+      }
+      const peer = await this._ensurePeerConnection(msg.senderId, false);
+      if (!peer) return;
+      try {
+        await peer.pc.setRemoteDescription(msg.sdp);
+        for (const cand of peer.pendingIce) {
+          await peer.pc.addIceCandidate(cand).catch(() => {});
+        }
+        peer.pendingIce = [];
+        const answer = await peer.pc.createAnswer();
+        await peer.pc.setLocalDescription(answer);
+        this._postSignalingMsg({
+          type: 'RTC_ANSWER',
+          targetId: msg.senderId,
+          sdp: peer.pc.localDescription,
+        });
+      } catch {
+        this._closePeer(msg.senderId);
+      }
+    } else if (msg.type === 'RTC_ANSWER' && msg.sdp) {
+      const peer = this._peers.get(msg.senderId);
+      if (!peer) return;
+      try {
+        await peer.pc.setRemoteDescription(msg.sdp);
+        for (const cand of peer.pendingIce) {
+          await peer.pc.addIceCandidate(cand).catch(() => {});
+        }
+        peer.pendingIce = [];
+      } catch {}
+    } else if (msg.type === 'RTC_ICE' && msg.candidate) {
+      const peer = this._peers.get(msg.senderId);
+      if (!peer) return;
+      if (peer.pc.remoteDescription) {
+        peer.pc.addIceCandidate(msg.candidate).catch(() => {});
+      } else {
+        peer.pendingIce.push(msg.candidate);
+      }
+    }
+  }
+
   _handleRealtimeMsg(msg) {
     if (!msg || !this.active) return;
     const myId = this.getMyId();
     if (msg.senderId && msg.senderId === myId) return;
 
+    if (msg.type === 'RTC_OFFER' || msg.type === 'RTC_ANSWER' || msg.type === 'RTC_ICE') {
+      this._handleRtcSignal(msg);
+      return;
+    }
+
+    if (msg.type === 'RTT_PING' && msg.ts) {
+      this._postRealtimeMsg({ type: 'RTT_PONG', ts: msg.ts, targetId: msg.senderId }, { preferFast: true });
+      return;
+    }
+    if (msg.type === 'RTT_PONG' && msg.ts && (!msg.targetId || msg.targetId === myId)) {
+      this.rttMs = clamp(Math.round(Date.now() - Number(msg.ts)), 1, 9999);
+      return;
+    }
+
     if (msg.type === 'PLAYER_STATE') {
       this._ingestRemotePlayer(msg.payload);
       this.onStatusChange();
+    } else if (msg.type === 'GUEST_EVENTS' && msg.payload) {
+      if (this.isHost() && this.status === 'PLAYING') {
+        this._ingestGuestShotsAndClaims(
+          msg.payload.userId || msg.senderId,
+          msg.payload.playerName || 'Aliado',
+          msg.payload.shots,
+          msg.payload.claims
+        );
+      }
     } else if (msg.type === 'WORLD_STATE' || msg.type === 'MATCH_START') {
       this._emitRoomSnapshot(msg.payload);
       this.onStatusChange();
     } else if (msg.type === 'PLAYER_LEFT' && msg.userId) {
+      this._closePeer(msg.userId);
       if (msg.userId === this.hostId && this.isGuest()) {
         this.error = 'El anfitrión cerró la sala cooperativa.';
         this.leaveRoom();
@@ -828,7 +1233,7 @@ export class CoopManager {
       this.playersById.delete(msg.userId);
       this.onStatusChange();
     } else if (msg.type === 'PING_ROOM' && this.isHost() && msg.roomCode === this.roomCode) {
-      this._postRealtimeMsg({
+      this._postSignalingMsg({
         type: 'ROOM_WELCOME',
         roomCode: this.roomCode,
         room: this._lastHostSnapshot,
@@ -837,7 +1242,7 @@ export class CoopManager {
     } else if (msg.type === 'ROOM_WELCOME' && msg.roomCode === this.roomCode && this._pendingPingResolve) {
       this._pendingPingResolve(msg);
     } else if (msg.type === 'REQUEST_WORLD' && this.isHost() && this._lastHostSnapshot) {
-      this._postRealtimeMsg({ type: 'WORLD_STATE', payload: this._lastHostSnapshot });
+      this._postSignalingMsg({ type: 'WORLD_STATE', payload: this._lastHostSnapshot });
     }
   }
 
@@ -861,39 +1266,73 @@ export class CoopManager {
         this._relayConnected = false;
         this.onStatusChange();
       },
+      onReconnect: () => {
+        this._relayConnected = true;
+        if (this.isHost() && this._lastHostSnapshot) {
+          this._postSignalingMsg({ type: 'WORLD_STATE', payload: this._lastHostSnapshot });
+        } else if (this.isGuest()) {
+          this._postSignalingMsg({ type: 'REQUEST_WORLD', roomCode: this.roomCode });
+        }
+        this.onStatusChange();
+      },
     };
     this._relay = this._relayFactory ? this._relayFactory(opts) : new MqttWssRelay(opts);
-    const ok = await this._relay.connect(2400);
+    const ok = await this._relay.connect(2200);
     this._relayConnected = Boolean(ok);
     return this._relayConnected;
   }
 
   interpolateRemotePlayers(dtMs) {
-    const alpha = clamp(dtMs / 95, 0.08, 0.65);
-    const dtSec = clamp(dtMs, 1, 60) / 1000;
+    const safeDtMs = clamp(dtMs, 1, 60);
+    const alpha = 1 - Math.exp(-safeDtMs / 40);
+    const leadSec = 0.032;
     const myId = this.getMyId();
     for (const p of this.playersById.values()) {
       if (p.userId === myId) continue;
-      const targetX = clamp((p.x || 0) + (p.vx || 0) * dtSec * 0.45, 0, 3600);
-      const targetY = clamp((p.y || 0) + (p.vy || 0) * dtSec * 0.45, 0, 2400);
-      p.displayX = (p.displayX ?? p.x) + (targetX - (p.displayX ?? p.x)) * alpha;
-      p.displayY = (p.displayY ?? p.y) + (targetY - (p.displayY ?? p.y)) * alpha;
+      const targetX = clamp((p.x || 0) + (p.vx || 0) * leadSec, 0, 3600);
+      const targetY = clamp((p.y || 0) + (p.vy || 0) * leadSec, 0, 2400);
+      const curX = p.displayX ?? targetX;
+      const curY = p.displayY ?? targetY;
+      if (Math.hypot(targetX - curX, targetY - curY) > 240) {
+        p.displayX = targetX;
+        p.displayY = targetY;
+      } else {
+        p.displayX = curX + (targetX - curX) * alpha;
+        p.displayY = curY + (targetY - curY) * alpha;
+      }
     }
   }
 
   async publishLocalPlayer(simState, playerName, force = false) {
     if (!this.active || !this.roomCode) return;
+    if (playerName) this._lastPlayerName = String(playerName).trim().slice(0, 40);
+    const compact = this.transport !== 'firebase';
+    const payload = this._buildPlayerPayload(simState, playerName || this._lastPlayerName, null, compact);
+
+    const stateFlipped =
+      payload.awaitingUpgrade !== this._lastSentAwaitingUpgrade ||
+      payload.alive !== this._lastSentAlive;
+
     const now = Date.now();
-    const minInterval = this.status === 'LOBBY' ? 320 : 95;
-    if (!force && now - this._lastPlayerPushMs < minInterval) return;
+    const minInterval = this.status === 'LOBBY'
+      ? 260
+      : this.transport === 'firebase'
+        ? 95
+        : this.p2pConnected
+          ? 33
+          : 50;
+
+    if (!force && !stateFlipped && now - this._lastPlayerPushMs < minInterval) return;
     this._lastPlayerPushMs = now;
+    this._lastSentAwaitingUpgrade = payload.awaitingUpgrade;
+    this._lastSentAlive = payload.alive;
 
     if (this.transport === 'firebase' && this.cloud._db && this.cloud._fb && this.cloud.currentUser) {
       const { doc, setDoc, serverTimestamp } = this.cloud._fb.fsMod;
-      const payload = this._buildPlayerPayload(simState, playerName, serverTimestamp);
-      this._ingestRemotePlayer({ ...payload, updatedAt: now });
+      const fbPayload = this._buildPlayerPayload(simState, playerName || this._lastPlayerName, serverTimestamp, false);
+      this._ingestRemotePlayer({ ...fbPayload, updatedAt: now });
       try {
-        await setDoc(doc(this.cloud._db, 'coop_rooms', this.roomCode, 'players', this.getMyId()), payload);
+        await setDoc(doc(this.cloud._db, 'coop_rooms', this.roomCode, 'players', this.getMyId()), fbPayload);
       } catch {
         // Non-fatal network jitter
       }
@@ -901,17 +1340,28 @@ export class CoopManager {
     }
 
     if (this.transport === 'relay' || this.transport === 'broadcast') {
-      const payload = this._buildPlayerPayload(simState, playerName, null);
       this._ingestRemotePlayer(payload);
-      this._postRealtimeMsg({ type: 'PLAYER_STATE', payload });
+      this._postRealtimeMsg({ type: 'PLAYER_STATE', payload }, { preferFast: !stateFlipped });
     }
   }
 
   async publishHostWorld(simState, force = false) {
     if (!this.isHost() || !this.roomCode) return;
     const now = Date.now();
-    if (!force && now - this._lastWorldPushMs < 115) return;
+    const importantFlip =
+      Boolean(simState.coopUpgradePaused) !== this._lastSentUpgradePaused ||
+      (simState.waveNumber || 1) !== this._lastSentWave;
+
+    const minInterval = this.transport === 'firebase'
+      ? 110
+      : this.p2pConnected
+        ? 33
+        : 50;
+
+    if (!force && !importantFlip && now - this._lastWorldPushMs < minInterval) return;
     this._lastWorldPushMs = now;
+    this._lastSentUpgradePaused = Boolean(simState.coopUpgradePaused);
+    this._lastSentWave = simState.waveNumber || 1;
     this.worldTick += 1;
 
     if (this.transport === 'firebase' && this.cloud._db && this.cloud._fb && this.cloud.currentUser) {
@@ -926,9 +1376,11 @@ export class CoopManager {
     }
 
     if (this.transport === 'relay' || this.transport === 'broadcast') {
-      const payload = this._buildRoomPayload(simState, this.hostName, true, null);
-      this._lastHostSnapshot = payload;
-      this._postRealtimeMsg({ type: 'WORLD_STATE', payload });
+      if (force || importantFlip || this.worldTick % 12 === 0) {
+        this._lastHostSnapshot = this._buildRoomPayload(simState, this.hostName, true, null);
+      }
+      const realtimePayload = this._buildRealtimeWorldPayload(simState, force || importantFlip);
+      this._postRealtimeMsg({ type: 'WORLD_STATE', payload: realtimePayload }, { preferFast: !force && !importantFlip });
     }
   }
 }

@@ -4,6 +4,7 @@
 const DEFAULT_BROKER_URLS = [
   'wss://broker.emqx.io:8084/mqtt',
   'wss://broker.hivemq.com:8884/mqtt',
+  'wss://test.mosquitto.org:8081/mqtt',
 ];
 
 const encoder = new TextEncoder();
@@ -45,7 +46,7 @@ function buildPacket(headerByte, bodyChunks) {
   return packet;
 }
 
-export function buildMqttConnectPacket(clientId, keepAliveSec = 30) {
+export function buildMqttConnectPacket(clientId, keepAliveSec = 25) {
   const varHeader = new Uint8Array([
     0x00, 0x04, 0x4d, 0x51, 0x54, 0x54, // "MQTT"
     0x04, // MQTT 3.1.1
@@ -127,45 +128,86 @@ export function parseMqttFrames(buffer) {
 }
 
 export class MqttWssRelay {
-  constructor({ roomCode, clientId, onMessage = () => {}, onDisconnect = () => {}, brokerUrls = DEFAULT_BROKER_URLS } = {}) {
+  constructor({
+    roomCode,
+    clientId,
+    onMessage = () => {},
+    onDisconnect = () => {},
+    onReconnect = () => {},
+    brokerUrls = DEFAULT_BROKER_URLS,
+  } = {}) {
     this.roomCode = roomCode;
     this.clientId = String(clientId || `mc_${Math.random().toString(36).slice(2, 10)}`).slice(0, 23);
     this.topic = `metalchem/coop/v1/${roomCode}`;
     this.onMessage = onMessage;
     this.onDisconnect = onDisconnect;
+    this.onReconnect = onReconnect;
     this.brokerUrls = brokerUrls;
 
     this.connected = false;
+    this.brokerRttMs = null;
     this._closed = false;
     this._ws = null;
+    this._activeBrokerUrl = null;
     this._rxBuf = new Uint8Array(0);
     this._pingTimer = null;
+    this._reconnectTimer = null;
+    this._reconnectAttempts = 0;
+    this._lastPingSentAt = 0;
   }
 
-  async connect(timeoutMs = 2400) {
-    if (typeof WebSocket === 'undefined') return false;
-    for (const url of this.brokerUrls) {
-      if (this._closed) return false;
-      const ok = await this._tryConnectUrl(url, timeoutMs);
-      if (ok) return true;
-    }
-    return false;
+  async connect(timeoutMs = 2200) {
+    if (typeof WebSocket === 'undefined' || this._closed) return false;
+    return this._connectOrdered(this.brokerUrls, timeoutMs);
   }
 
-  _tryConnectUrl(url, timeoutMs) {
-    return new Promise((resolve) => {
-      let settled = false;
-      const finish = (ok) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        if (!ok && ws) {
-          try { ws.close(); } catch {}
+  async _connectOrdered(urls, timeoutMs) {
+    if (!urls.length || this._closed) return false;
+    const candidates = urls.map((url) => this._openCandidate(url, timeoutMs));
+    let winner = null;
+
+    for (let i = 0; i < candidates.length; i++) {
+      const res = await candidates[i].promise;
+      if (this._closed) break;
+      if (res && res.ok && !winner) {
+        winner = res;
+        // Close remaining candidates cleanly
+        for (let j = i + 1; j < candidates.length; j++) {
+          candidates[j].abort();
         }
-        resolve(ok);
-      };
+        break;
+      }
+    }
 
-      let ws;
+    if (!winner || this._closed) {
+      for (const c of candidates) c.abort();
+      return false;
+    }
+
+    this._activateSocket(winner);
+    return true;
+  }
+
+  _openCandidate(url, timeoutMs) {
+    let ws = null;
+    let settled = false;
+    let timer = null;
+    let candidateBuf = new Uint8Array(0);
+    let resolveFn = null;
+
+    const finish = (ok, bufferedPackets = []) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (!ok && ws) {
+        try { ws.close(); } catch {}
+        ws = null;
+      }
+      resolveFn?.(ok ? { ok: true, ws, url, rxBuf: candidateBuf, bufferedPackets } : { ok: false });
+    };
+
+    const promise = new Promise((resolve) => {
+      resolveFn = resolve;
       try {
         ws = new WebSocket(url, 'mqtt');
         ws.binaryType = 'arraybuffer';
@@ -174,17 +216,15 @@ export class MqttWssRelay {
         return;
       }
 
-      const timer = setTimeout(() => finish(false), timeoutMs);
+      timer = setTimeout(() => finish(false), timeoutMs);
 
       ws.onopen = () => {
-        if (this._closed) {
+        if (this._closed || settled) {
           finish(false);
           return;
         }
-        this._ws = ws;
-        this._rxBuf = new Uint8Array(0);
         try {
-          ws.send(buildMqttConnectPacket(this.clientId, 30));
+          ws.send(buildMqttConnectPacket(this.clientId, 25));
         } catch {
           finish(false);
         }
@@ -193,49 +233,122 @@ export class MqttWssRelay {
       ws.onmessage = (event) => {
         if (!(event.data instanceof ArrayBuffer)) return;
         const chunk = new Uint8Array(event.data);
-        const merged = new Uint8Array(this._rxBuf.length + chunk.length);
-        merged.set(this._rxBuf, 0);
-        merged.set(chunk, this._rxBuf.length);
-
+        const merged = new Uint8Array(candidateBuf.length + chunk.length);
+        merged.set(candidateBuf, 0);
+        merged.set(chunk, candidateBuf.length);
         const { packets, consumed } = parseMqttFrames(merged);
-        this._rxBuf = merged.subarray(consumed);
+        candidateBuf = merged.subarray(consumed);
 
+        const extraPackets = [];
+        let connackOk = false;
+        let connackFail = false;
         for (const pkt of packets) {
           if (pkt.type === 'CONNACK') {
-            if (pkt.returnCode === 0) {
-              this.connected = true;
-              try {
-                ws.send(buildMqttSubscribePacket(1, this.topic));
-              } catch {}
-              this._startKeepAlive();
-              finish(true);
-            } else {
-              finish(false);
-            }
-          } else if (pkt.type === 'PUBLISH') {
-            try {
-              const parsed = JSON.parse(pkt.payloadText);
-              this.onMessage(parsed);
-            } catch {
-              // Ignore malformed JSON frames
-            }
+            if (pkt.returnCode === 0) connackOk = true;
+            else connackFail = true;
+          } else {
+            extraPackets.push(pkt);
           }
         }
+        if (connackFail) finish(false);
+        else if (connackOk) finish(true, extraPackets);
       };
 
       ws.onerror = () => finish(false);
-
-      ws.onclose = () => {
-        const wasConnected = this.connected;
-        this.connected = false;
-        this._stopKeepAlive();
-        if (!settled) {
-          finish(false);
-        } else if (wasConnected && !this._closed) {
-          this.onDisconnect();
-        }
-      };
+      ws.onclose = () => finish(false);
     });
+
+    const abort = () => {
+      if (!settled) {
+        finish(false);
+      } else if (ws && ws !== this._ws) {
+        try { ws.close(); } catch {}
+        ws = null;
+      }
+    };
+
+    return { promise, abort };
+  }
+
+  _handleParsedPackets(packets) {
+    for (const pkt of packets) {
+      if (pkt.type === 'PINGRESP') {
+        if (this._lastPingSentAt > 0) {
+          this.brokerRttMs = Math.max(1, Date.now() - this._lastPingSentAt);
+        }
+      } else if (pkt.type === 'PUBLISH') {
+        try {
+          const parsed = JSON.parse(pkt.payloadText);
+          this.onMessage(parsed);
+        } catch {
+          // Ignore malformed JSON frames
+        }
+      }
+    }
+  }
+
+  _activateSocket({ ws, url, rxBuf, bufferedPackets }) {
+    this._ws = ws;
+    this._activeBrokerUrl = url;
+    this._rxBuf = rxBuf || new Uint8Array(0);
+    this.connected = true;
+    this._reconnectAttempts = 0;
+
+    ws.onmessage = (event) => {
+      if (!(event.data instanceof ArrayBuffer)) return;
+      const chunk = new Uint8Array(event.data);
+      const merged = new Uint8Array(this._rxBuf.length + chunk.length);
+      merged.set(this._rxBuf, 0);
+      merged.set(chunk, this._rxBuf.length);
+      const { packets, consumed } = parseMqttFrames(merged);
+      this._rxBuf = merged.subarray(consumed);
+      this._handleParsedPackets(packets);
+    };
+
+    ws.onerror = () => {
+      // onclose handles state transition and reconnect
+    };
+
+    ws.onclose = () => {
+      const wasActive = this._ws === ws;
+      if (!wasActive) return;
+      this.connected = false;
+      this._ws = null;
+      this._stopKeepAlive();
+      if (!this._closed) {
+        this.onDisconnect();
+        this._scheduleReconnect();
+      }
+    };
+
+    try {
+      ws.send(buildMqttSubscribePacket(1, this.topic));
+      this._lastPingSentAt = Date.now();
+      ws.send(new Uint8Array([0xc0, 0x00]));
+    } catch {}
+    this._startKeepAlive();
+    if (bufferedPackets?.length) {
+      this._handleParsedPackets(bufferedPackets);
+    }
+  }
+
+  _scheduleReconnect() {
+    if (this._closed || this._reconnectTimer) return;
+    const delay = Math.min(5000, Math.round(650 * Math.pow(1.6, this._reconnectAttempts)));
+    this._reconnectAttempts += 1;
+    this._reconnectTimer = setTimeout(async () => {
+      this._reconnectTimer = null;
+      if (this._closed || this.connected) return;
+      const prioritized = this._activeBrokerUrl
+        ? [this._activeBrokerUrl, ...this.brokerUrls.filter((u) => u !== this._activeBrokerUrl)]
+        : this.brokerUrls;
+      const ok = await this._connectOrdered(prioritized, 2000);
+      if (ok && !this._closed) {
+        this.onReconnect();
+      } else if (!this._closed) {
+        this._scheduleReconnect();
+      }
+    }, delay);
   }
 
   _startKeepAlive() {
@@ -243,10 +356,11 @@ export class MqttWssRelay {
     this._pingTimer = setInterval(() => {
       if (this._ws && this._ws.readyState === 1) {
         try {
+          this._lastPingSentAt = Date.now();
           this._ws.send(new Uint8Array([0xc0, 0x00]));
         } catch {}
       }
-    }, 18000);
+    }, 12000);
   }
 
   _stopKeepAlive() {
@@ -271,6 +385,10 @@ export class MqttWssRelay {
     this._closed = true;
     this.connected = false;
     this._stopKeepAlive();
+    if (this._reconnectTimer) {
+      clearTimeout(this._reconnectTimer);
+      this._reconnectTimer = null;
+    }
     if (this._ws) {
       try {
         if (this._ws.readyState === 1) {

@@ -757,6 +757,7 @@ async function bootstrap() {
     return `${pct}% (Óptima)`;
   }
 
+  let lastSettingsControlsKey = '';
   let lastSkillsKey = '';
   let lastRankingKey = '';
   let lastHeroesKey = '';
@@ -770,63 +771,95 @@ async function bootstrap() {
     $('settings-tab-controls').classList.toggle('hidden', settingsTab !== 'CONTROLS');
     $('settings-tab-skills').classList.toggle('hidden', settingsTab !== 'SKILLS');
 
-    const isPc = sim.settings.controlMode === 'PC';
-    $('btn-set-celular').classList.toggle('active', !isPc);
-    $('btn-set-pc').classList.toggle('active', isPc);
-    $('card-profile-celular').classList.toggle('active-profile', !isPc);
-    $('card-profile-pc').classList.toggle('active-profile', isPc);
-    $('badge-profile-celular').textContent = !isPc ? 'ACTIVO' : 'EN ESPERA';
-    $('badge-profile-pc').textContent = isPc ? 'ACTIVO' : 'EN ESPERA';
+    if (settingsTab === 'CONTROLS') {
+      const s = sim.settings;
+      const controlsKey = [
+        s.controlMode,
+        s.mobileCameraZoom,
+        s.buttonScale,
+        s.mobileHudScale,
+        s.mobileManualFire ? 1 : 0,
+        s.pcCameraZoom,
+        s.pcHudScale,
+        s.pcAimMode,
+        s.pcManualFire ? 1 : 0,
+        s.pcShowHints ? 1 : 0,
+        s.heroStyle,
+        s.musicEnabled ? 1 : 0,
+        s.musicVolume,
+        s.sfxEnabled ? 1 : 0,
+        s.sfxVolume,
+        viewW,
+        viewH,
+        Math.round(sim.state.player.x / 10),
+        Math.round(sim.state.player.y / 10),
+        cloud.mode,
+        cloud.currentUser?.uid || '',
+        cloud.getActiveUserLabel(),
+      ].join('|');
 
-    const liveCam = computeCameraView({
-      viewW,
-      viewH,
-      worldWidth: sim.state.worldWidth,
-      worldHeight: sim.state.worldHeight,
-      playerX: sim.state.player.x,
-      playerY: sim.state.player.y,
-      settings: sim.settings,
-    });
-    $('lbl-live-camera-info').textContent = `Vista: ${Math.round(liveCam.viewWorldW)}×${Math.round(liveCam.viewWorldH)}u (${liveCam.cameraZoom.toFixed(2)}x)`;
+      if (controlsKey === lastSettingsControlsKey) return;
+      lastSettingsControlsKey = controlsKey;
 
-    const activeEl = document.activeElement;
-    if (activeEl !== $('rng-mobile-cam-zoom')) $('rng-mobile-cam-zoom').value = String(sim.settings.mobileCameraZoom);
-    $('lbl-mobile-cam-zoom').textContent = describeCamZoom(sim.settings.mobileCameraZoom);
-    if (activeEl !== $('rng-btn-scale')) $('rng-btn-scale').value = String(sim.settings.buttonScale);
-    $('lbl-btn-scale').textContent = `${Math.round(sim.settings.buttonScale * 100)}%`;
-    if (activeEl !== $('rng-mobile-hud-scale')) $('rng-mobile-hud-scale').value = String(sim.settings.mobileHudScale);
-    $('lbl-mobile-hud-scale').textContent = `${Math.round(sim.settings.mobileHudScale * 100)}%`;
-    $('chk-mobile-manual-fire').checked = sim.settings.mobileManualFire;
+      const isPc = s.controlMode === 'PC';
+      $('btn-set-celular').classList.toggle('active', !isPc);
+      $('btn-set-pc').classList.toggle('active', isPc);
+      $('card-profile-celular').classList.toggle('active-profile', !isPc);
+      $('card-profile-pc').classList.toggle('active-profile', isPc);
+      $('badge-profile-celular').textContent = !isPc ? 'ACTIVO' : 'EN ESPERA';
+      $('badge-profile-pc').textContent = isPc ? 'ACTIVO' : 'EN ESPERA';
 
-    if (activeEl !== $('rng-pc-cam-zoom')) $('rng-pc-cam-zoom').value = String(sim.settings.pcCameraZoom);
-    $('lbl-pc-cam-zoom').textContent = describeCamZoom(sim.settings.pcCameraZoom);
-    if (activeEl !== $('rng-pc-hud-scale')) $('rng-pc-hud-scale').value = String(sim.settings.pcHudScale);
-    $('lbl-pc-hud-scale').textContent = `${Math.round(sim.settings.pcHudScale * 100)}%`;
-    $('btn-pc-aim-auto').classList.toggle('active', sim.settings.pcAimMode === 'AUTO');
-    $('btn-pc-aim-mouse').classList.toggle('active', sim.settings.pcAimMode === 'MOUSE');
-    $('chk-pc-manual-fire').checked = sim.settings.pcManualFire;
-    $('chk-pc-hints').checked = sim.settings.pcShowHints;
-    document.querySelectorAll('[data-hero-style]').forEach((btn) => {
-      btn.classList.toggle('active', btn.getAttribute('data-hero-style') === sim.settings.heroStyle);
-    });
+      const liveCam = computeCameraView({
+        viewW,
+        viewH,
+        worldWidth: sim.state.worldWidth,
+        worldHeight: sim.state.worldHeight,
+        playerX: sim.state.player.x,
+        playerY: sim.state.player.y,
+        settings: s,
+      });
+      $('lbl-live-camera-info').textContent = `Vista: ${Math.round(liveCam.viewWorldW)}×${Math.round(liveCam.viewWorldH)}u (${liveCam.cameraZoom.toFixed(2)}x)`;
 
-    document.querySelectorAll('[data-target][data-zoom]').forEach((btn) => {
-      const target = btn.getAttribute('data-target');
-      const val = Number(btn.getAttribute('data-zoom'));
-      const current = target === 'pc' ? sim.settings.pcCameraZoom : sim.settings.mobileCameraZoom;
-      btn.classList.toggle('active', Math.abs(current - val) < 0.04);
-    });
+      const activeEl = document.activeElement;
+      if (activeEl !== $('rng-mobile-cam-zoom')) $('rng-mobile-cam-zoom').value = String(s.mobileCameraZoom);
+      $('lbl-mobile-cam-zoom').textContent = describeCamZoom(s.mobileCameraZoom);
+      if (activeEl !== $('rng-btn-scale')) $('rng-btn-scale').value = String(s.buttonScale);
+      $('lbl-btn-scale').textContent = `${Math.round(s.buttonScale * 100)}%`;
+      if (activeEl !== $('rng-mobile-hud-scale')) $('rng-mobile-hud-scale').value = String(s.mobileHudScale);
+      $('lbl-mobile-hud-scale').textContent = `${Math.round(s.mobileHudScale * 100)}%`;
+      $('chk-mobile-manual-fire').checked = s.mobileManualFire;
 
-    $('chk-music-enabled').checked = sim.settings.musicEnabled;
-    if (activeEl !== $('rng-music-vol')) $('rng-music-vol').value = String(sim.settings.musicVolume);
-    $('lbl-music-vol').textContent = `${Math.round(sim.settings.musicVolume * 100)}%`;
-    $('chk-sfx-enabled').checked = sim.settings.sfxEnabled;
-    if (activeEl !== $('rng-sfx-vol')) $('rng-sfx-vol').value = String(sim.settings.sfxVolume);
-    $('lbl-sfx-vol').textContent = `${Math.round(sim.settings.sfxVolume * 100)}%`;
+      if (activeEl !== $('rng-pc-cam-zoom')) $('rng-pc-cam-zoom').value = String(s.pcCameraZoom);
+      $('lbl-pc-cam-zoom').textContent = describeCamZoom(s.pcCameraZoom);
+      if (activeEl !== $('rng-pc-hud-scale')) $('rng-pc-hud-scale').value = String(s.pcHudScale);
+      $('lbl-pc-hud-scale').textContent = `${Math.round(s.pcHudScale * 100)}%`;
+      $('btn-pc-aim-auto').classList.toggle('active', s.pcAimMode === 'AUTO');
+      $('btn-pc-aim-mouse').classList.toggle('active', s.pcAimMode === 'MOUSE');
+      $('chk-pc-manual-fire').checked = s.pcManualFire;
+      $('chk-pc-hints').checked = s.pcShowHints;
+      document.querySelectorAll('[data-hero-style]').forEach((btn) => {
+        btn.classList.toggle('active', btn.getAttribute('data-hero-style') === s.heroStyle);
+      });
 
-    $('settings-account-label').textContent = cloud.getActiveUserLabel();
-    $('btn-settings-google-signin').classList.toggle('hidden', !(cloud.mode === 'firebase' && !cloud.currentUser));
-    $('btn-settings-signout').classList.toggle('hidden', !(cloud.mode === 'firebase' && cloud.currentUser));
+      document.querySelectorAll('[data-target][data-zoom]').forEach((btn) => {
+        const target = btn.getAttribute('data-target');
+        const val = Number(btn.getAttribute('data-zoom'));
+        const current = target === 'pc' ? s.pcCameraZoom : s.mobileCameraZoom;
+        btn.classList.toggle('active', Math.abs(current - val) < 0.04);
+      });
+
+      $('chk-music-enabled').checked = s.musicEnabled;
+      if (activeEl !== $('rng-music-vol')) $('rng-music-vol').value = String(s.musicVolume);
+      $('lbl-music-vol').textContent = `${Math.round(s.musicVolume * 100)}%`;
+      $('chk-sfx-enabled').checked = s.sfxEnabled;
+      if (activeEl !== $('rng-sfx-vol')) $('rng-sfx-vol').value = String(s.sfxVolume);
+      $('lbl-sfx-vol').textContent = `${Math.round(s.sfxVolume * 100)}%`;
+
+      $('settings-account-label').textContent = cloud.getActiveUserLabel();
+      $('btn-settings-google-signin').classList.toggle('hidden', !(cloud.mode === 'firebase' && !cloud.currentUser));
+      $('btn-settings-signout').classList.toggle('hidden', !(cloud.mode === 'firebase' && cloud.currentUser));
+      return;
+    }
 
     if (settingsTab === 'SKILLS') {
       const p = sim.state.player;
@@ -1020,7 +1053,9 @@ async function bootstrap() {
     const heroName = PLAYABLE_HEROES[st.player.hero]?.displayName || 'COMANDO';
     const remainingText = st.pendingUpgradeCount > 1 ? ` (${st.pendingUpgradeCount} acumuladas)` : '';
     $('upgrade-modal-title').textContent = `✨ MEJORA DE ${heroName.toUpperCase()} — NIVEL ${nextTier}${remainingText}`;
-    $('upgrade-modal-sub').textContent = `Elige 1 carta exclusiva/táctica para ${heroName}. Próxima carga tras vencer +${nextKills} enemigos.`;
+    $('upgrade-modal-sub').textContent = st.coopActive && st.coopRoomStatus === 'PLAYING'
+      ? `Elige 1 carta exclusiva/táctica para ${heroName}. Partida en pausa hasta que todos elijan su mejora.`
+      : `Elige 1 carta exclusiva/táctica para ${heroName}. Próxima carga tras vencer +${nextKills} enemigos.`;
 
     const draftKey = `${st.upgradeTier}|${st.pendingUpgradeCount}|${st.player.hero}|${st.pendingUpgradeChoices.map((c) => `${c.id}:${c.rarity.id}:${c.statKind}`).join(',')}`;
     if (draftKey === lastUpgradeDraftKey) return;
@@ -1044,6 +1079,12 @@ async function bootstrap() {
       btn.addEventListener('click', () => {
         if (!sim.state.pendingUpgradeChoices.some((c) => c.id === card.id)) return;
         sim.selectUpgradeCard(card);
+        if (coop.active) {
+          coop.publishLocalPlayer(sim.state, getLocalPlayerName(), true);
+          if (coop.isHost()) {
+            coop.publishHostWorld(sim.state, true);
+          }
+        }
         syncAllDom();
       });
       grid.appendChild(btn);
@@ -1296,8 +1337,22 @@ async function bootstrap() {
     $('coop-modal').classList.toggle('hidden', !st.showCoopModal);
     if (st.showCoopModal) syncCoopModal();
 
-    // Upgrade Draft Modal
+    // Upgrade Draft Modal & Co-op Teammate Wait Banner
     syncUpgradeModal();
+    const showWaitBanner =
+      st.phase === 'PLAYING' &&
+      st.coopActive &&
+      st.coopRoomStatus === 'PLAYING' &&
+      st.coopUpgradePaused &&
+      st.pendingUpgradeChoices.length === 0;
+    const waitBanner = $('coop-upgrade-wait-banner');
+    waitBanner.classList.toggle('hidden', !showWaitBanner);
+    if (showWaitBanner) {
+      const names = (st.coopWaitingNames || []).filter(Boolean);
+      $('coop-upgrade-wait-names').textContent = names.length
+        ? `Esperando mejora de: ${names.join(', ')}`
+        : 'Esperando a que todo el escuadrón elija su mejora...';
+    }
 
     // Full Tactical Map Modal
     syncFullMapModal();
@@ -1361,7 +1416,7 @@ async function bootstrap() {
 
       const myId = coop.getMyId();
       const players = coop.getAllPlayers();
-      const playersKey = players.map((pl) => `${pl.userId}:${pl.playerName}:${pl.hero}:${pl.ready ? 1 : 0}:${pl.alive ? 1 : 0}:${pl.hp}/${pl.maxHp}:${pl.kills || 0}:${inLobby ? 1 : 0}`).join('|');
+      const playersKey = players.map((pl) => `${pl.userId}:${pl.playerName}:${pl.hero}:${pl.ready ? 1 : 0}:${pl.alive ? 1 : 0}:${pl.awaitingUpgrade ? 1 : 0}:${pl.hp}/${pl.maxHp}:${pl.kills || 0}:${inLobby ? 1 : 0}`).join('|');
       if (playersKey !== lastCoopPlayersKey) {
         lastCoopPlayersKey = playersKey;
         $('coop-players-list').innerHTML = players.map((pl) => {
@@ -1370,10 +1425,14 @@ async function bootstrap() {
           const heroDef = PLAYABLE_HEROES[pl.hero] || PLAYABLE_HEROES.COMMANDO;
           const statusStr = inLobby
             ? (isHostPl || pl.ready ? '✓ LISTO' : '⏳ ESPERANDO')
-            : (pl.alive ? `${pl.hp}/${pl.maxHp} HP` : '💀 CAÍDO');
+            : pl.awaitingUpgrade
+              ? '⏳ ELIGIENDO MEJORA'
+              : (pl.alive ? `${pl.hp}/${pl.maxHp} HP` : '💀 CAÍDO');
           const statusCls = inLobby
             ? (isHostPl || pl.ready ? 'emerald-text' : 'amber-text')
-            : (pl.alive ? 'cyan-text' : 'crimson-text');
+            : pl.awaitingUpgrade
+              ? 'amber-text'
+              : (pl.alive ? 'cyan-text' : 'crimson-text');
           return `
             <div class="rank-item ${isMe ? 'me' : ''}">
               <div>
@@ -1447,6 +1506,7 @@ async function bootstrap() {
     const prevHeroOpen = sim.state.showHeroSelect;
     const prevBanner = sim.state.bannerAnnouncement;
     const prevAlertActive = sim.state.upgradeAlertTimerMs > 0;
+    const prevCoopUpgPaused = sim.state.coopUpgradePaused;
 
     if (sim.settings.controlMode === 'PC' && sim.settings.pcAimMode === 'MOUSE' && mouseScreen) {
       const cam = computeCameraView({
@@ -1487,9 +1547,12 @@ async function bootstrap() {
     }
 
     if (coop.active) {
-      coop.publishLocalPlayer(sim.state, getLocalPlayerName());
+      const forceUpgradeSync =
+        prevUpgradesLen !== sim.state.pendingUpgradeChoices.length ||
+        prevCoopUpgPaused !== sim.state.coopUpgradePaused;
+      coop.publishLocalPlayer(sim.state, getLocalPlayerName(), forceUpgradeSync);
       if (coop.isHost() && coop.status !== 'LOBBY') {
-        coop.publishHostWorld(sim.state);
+        coop.publishHostWorld(sim.state, forceUpgradeSync);
       }
     }
 
@@ -1507,6 +1570,7 @@ async function bootstrap() {
       prevUpgradesLen !== sim.state.pendingUpgradeChoices.length ||
       prevPendingUpgCount !== sim.state.pendingUpgradeCount ||
       prevAlertActive !== (sim.state.upgradeAlertTimerMs > 0) ||
+      prevCoopUpgPaused !== sim.state.coopUpgradePaused ||
       prevNearby !== (sim.state.nearbyLab?.type || null) ||
       prevHeroOpen !== sim.state.showHeroSelect ||
       prevBanner !== sim.state.bannerAnnouncement;

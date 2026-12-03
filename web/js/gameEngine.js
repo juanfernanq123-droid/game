@@ -237,6 +237,9 @@ export class GameSimulation {
       coopRoomStatus: 'LOBBY',
       coopRemotePlayers: [],
       coopDownedMs: 0,
+      coopUpgradePaused: false,
+      coopWaitingNames: [],
+      teamUpgradeRound: 0,
       heroStyle: this.settings.heroStyle,
       newlyUnlockedBoss: null,
       unlockedBossHeroes: new Set(),
@@ -389,6 +392,8 @@ export class GameSimulation {
       bossKind: null,
       x: sx,
       y: sy,
+      vx: 0,
+      vy: 0,
       hp: scaledHp,
       maxHp: scaledHp,
       facingRight: false,
@@ -420,6 +425,8 @@ export class GameSimulation {
       bossKind: bossKindId,
       x: sx,
       y: sy,
+      vx: 0,
+      vy: 0,
       hp: scaledHp,
       maxHp: scaledHp,
       facingRight: false,
@@ -650,6 +657,9 @@ export class GameSimulation {
     fresh.coopRole = role;
     fresh.coopRoomStatus = 'PLAYING';
     fresh.coopRemotePlayers = [...(this.state.coopRemotePlayers || [])];
+    fresh.coopUpgradePaused = false;
+    fresh.coopWaitingNames = [];
+    fresh.teamUpgradeRound = 0;
     fresh.showCoopModal = false;
     fresh.hasSavedProgress = false;
     fresh.bannerAnnouncement = '¡PARTIDA CO-OP INICIADA — OLEADA 1 (DESDE CERO)!';
@@ -659,7 +669,7 @@ export class GameSimulation {
 
   interactWithNearbyLab() {
     const st = this.state;
-    if (st.phase !== 'PLAYING' || st.activeLab || st.pendingUpgradeChoices.length > 0) return false;
+    if (st.phase !== 'PLAYING' || st.activeLab || st.pendingUpgradeChoices.length > 0 || st.coopUpgradePaused) return false;
     const lab = st.nearbyLab;
     if (!lab) return false;
     this.clearMovementAndFire();
@@ -694,6 +704,49 @@ export class GameSimulation {
     this._syncAudioTrack();
   }
 
+  isAwaitingLocalUpgrade() {
+    const st = this.state;
+    return (
+      st.phase === 'PLAYING' &&
+      (st.pendingUpgradeChoices.length > 0 || (st.pendingUpgradeCount > 0 && st.upgradeAlertTimerMs <= 0))
+    );
+  }
+
+  _syncCoopUpgradePauseState() {
+    const st = this.state;
+    if (!st.coopActive || st.coopRoomStatus !== 'PLAYING' || st.phase !== 'PLAYING') {
+      st.coopUpgradePaused = false;
+      st.coopWaitingNames = [];
+      return;
+    }
+    if (st.coopRole === 'HOST') {
+      const waiting = [];
+      if (this.isAwaitingLocalUpgrade()) {
+        waiting.push('Anfitrión');
+      }
+      for (const rp of st.coopRemotePlayers) {
+        if (rp.awaitingUpgrade) {
+          waiting.push(String(rp.playerName || 'Aliado'));
+        }
+      }
+      st.coopUpgradePaused = waiting.length > 0;
+      st.coopWaitingNames = waiting;
+    } else {
+      const waiting = new Set();
+      if (this.isAwaitingLocalUpgrade()) waiting.add('Tú');
+      for (const rp of st.coopRemotePlayers) {
+        if (rp.awaitingUpgrade) waiting.add(String(rp.playerName || 'Aliado'));
+      }
+      const snapNames = Array.isArray(st._coopSnapshotWaitingNames) ? st._coopSnapshotWaitingNames : [];
+      for (const n of snapNames) waiting.add(String(n));
+      st.coopUpgradePaused =
+        Boolean(st._coopSnapshotUpgradePaused) ||
+        this.isAwaitingLocalUpgrade() ||
+        st.coopRemotePlayers.some((rp) => Boolean(rp.awaitingUpgrade));
+      st.coopWaitingNames = st.coopUpgradePaused ? [...waiting] : [];
+    }
+  }
+
   setCoopSession({ active, role, status = 'LOBBY' }) {
     if (!active) {
       this.state.coopActive = false;
@@ -701,6 +754,9 @@ export class GameSimulation {
       this.state.coopRoomStatus = 'LOBBY';
       this.state.coopDownedMs = 0;
       this.state.coopRemotePlayers = [];
+      this.state.coopUpgradePaused = false;
+      this.state.coopWaitingNames = [];
+      this.state.teamUpgradeRound = 0;
       if (this._soloSnapshot) {
         this.restoreSoloSnapshot();
       } else {
@@ -715,6 +771,9 @@ export class GameSimulation {
     this.state.coopRole = role || 'GUEST';
     this.state.coopRoomStatus = status || 'LOBBY';
     this.state.coopDownedMs = 0;
+    this.state.coopUpgradePaused = false;
+    this.state.coopWaitingNames = [];
+    this.state.teamUpgradeRound = 0;
     if (this.state.coopRoomStatus === 'LOBBY') {
       // Keep world frozen cleanly in LOBBY with zero combat or damage until Host clicks Start
       this.state.phase = 'BRIEFING';
@@ -743,6 +802,8 @@ export class GameSimulation {
 
   setCoopRemotePlayers(players) {
     this.state.coopRemotePlayers = Array.isArray(players) ? players : [];
+    this._syncCoopUpgradePauseState();
+    this._syncAudioTrack();
   }
 
   ingestCoopGuestEvents({ shots = [], claimPickupIds = [] } = {}) {
@@ -767,6 +828,7 @@ export class GameSimulation {
         trackingBoost: s.trackingBoost || 1,
         hitEnemyIds: [],
         ownerId: s.ownerId || null,
+        csid: s.csid || null,
       });
     }
     if (claimPickupIds.length) {
@@ -809,6 +871,9 @@ export class GameSimulation {
       st0.score = 0;
       st0.player.hp = st0.player.maxHp;
       st0.coopDownedMs = 0;
+      st0.coopUpgradePaused = false;
+      st0.coopWaitingNames = [];
+      st0.teamUpgradeRound = 0;
       this._syncAudioTrack();
       return;
     }
@@ -829,18 +894,34 @@ export class GameSimulation {
     st.enemiesDefeated = Math.max(0, Number(snapshot.enemiesDefeated ?? st.enemiesDefeated));
     st.score = Math.max(0, Number(snapshot.score ?? st.score));
 
-    // Shared team kill counter grants upgrades to Guest too!
+    // Shared team upgrades: use teamUpgradeRound when provided, else fall back to kill targets
     let earnedNow = false;
-    while (st.phase === 'PLAYING' && st.player.hp > 0 && st.enemiesDefeated >= st.nextUpgradeKillsTarget) {
-      st.pendingUpgradeCount += 1;
+    const snapRound = Number(snapshot.teamUpgradeRound || 0);
+    if (snapRound > (st.teamUpgradeRound || 0) && st.phase === 'PLAYING') {
+      const diff = snapRound - (st.teamUpgradeRound || 0);
+      st.pendingUpgradeCount += diff;
+      st.teamUpgradeRound = snapRound;
       earnedNow = true;
-      const projectedTier = st.upgradeTier + st.pendingUpgradeCount;
-      st.nextUpgradeKillsTarget += 14 + projectedTier * 10;
+      while (st.enemiesDefeated >= st.nextUpgradeKillsTarget) {
+        const projectedTier = st.upgradeTier + st.pendingUpgradeCount;
+        st.nextUpgradeKillsTarget += 14 + projectedTier * 10;
+      }
+    } else {
+      while (st.phase === 'PLAYING' && st.player.hp > 0 && st.enemiesDefeated >= st.nextUpgradeKillsTarget) {
+        st.pendingUpgradeCount += 1;
+        earnedNow = true;
+        const projectedTier = st.upgradeTier + st.pendingUpgradeCount;
+        st.nextUpgradeKillsTarget += 14 + projectedTier * 10;
+      }
     }
     if (earnedNow && st.pendingUpgradeChoices.length === 0 && st.upgradeAlertTimerMs <= 0) {
       st.upgradeAlertTimerMs = UPGRADE_ALERT_DURATION_MS;
       this.onPlaySfx('UPGRADE_ALARM');
     }
+
+    st._coopSnapshotUpgradePaused = Boolean(snapshot.coopUpgradePaused);
+    st._coopSnapshotWaitingNames = Array.isArray(snapshot.coopWaitingNames) ? snapshot.coopWaitingNames : [];
+    this._syncCoopUpgradePauseState();
 
     if (Array.isArray(snapshot.collectedElements)) {
       for (const sym of snapshot.collectedElements) {
@@ -856,15 +937,29 @@ export class GameSimulation {
       this.onPlaySfx('BOSS_ALERT');
     }
 
-    st.enemies = Array.isArray(snapshot.enemies) ? snapshot.enemies : [];
+    // Smoothly reconcile Host enemies with local extrapolated state
+    const incomingEnemies = Array.isArray(snapshot.enemies) ? snapshot.enemies : [];
+    const prevById = new Map((st.enemies || []).map((e) => [e.id, e]));
+    st.enemies = incomingEnemies.map((ne) => {
+      const pe = prevById.get(ne.id);
+      if (pe && Math.hypot(ne.x - pe.x, ne.y - pe.y) < 75) {
+        return {
+          ...ne,
+          x: pe.x + (ne.x - pe.x) * 0.55,
+          y: pe.y + (ne.y - pe.y) * 0.55,
+        };
+      }
+      return ne;
+    });
     st.pickups = Array.isArray(snapshot.pickups) ? snapshot.pickups : [];
     st.explosions = Array.isArray(snapshot.explosions) ? snapshot.explosions : [];
     st.bannerAnnouncement = snapshot.bannerAnnouncement || null;
 
-    const recentLocal = (st.projectiles || []).filter(
-      (p) => p.localPredicted && now - (p.createdAtMs || 0) < 200
-    );
     const hostProjectiles = Array.isArray(snapshot.projectiles) ? snapshot.projectiles : [];
+    const hostCsids = new Set(hostProjectiles.map((p) => p.csid).filter(Boolean));
+    const recentLocal = (st.projectiles || []).filter(
+      (p) => p.localPredicted && (!p.csid || !hostCsids.has(p.csid)) && now - (p.createdAtMs || 0) < 260
+    );
     st.projectiles = [...hostProjectiles, ...recentLocal];
 
     if (st.waveNumber > prevWave && st.coopDownedMs > 0) {
@@ -918,19 +1013,24 @@ export class GameSimulation {
     const st = this.state;
     if (st.phase !== 'PLAYING' || st.pendingUpgradeCount <= 0) return false;
     st.upgradeAlertTimerMs = 0;
-    if (st.pendingUpgradeChoices.length > 0) return true;
+    if (st.pendingUpgradeChoices.length > 0) {
+      this._syncCoopUpgradePauseState();
+      return true;
+    }
     this.clearMovementAndFire();
     st.showFullMap = false;
     st.showRegistry = false;
     st.showSettings = false;
     st.showHeroSelect = false;
     st.pendingUpgradeChoices = this.generateThreeUpgradeCards(st.player.luckBonus, st.player);
+    this._syncCoopUpgradePauseState();
     this._syncAudioTrack();
     return true;
   }
 
   cancelUpgradeDraft() {
     this.state.pendingUpgradeChoices = [];
+    this._syncCoopUpgradePauseState();
     this._syncAudioTrack();
   }
 
@@ -1104,6 +1204,7 @@ export class GameSimulation {
     if (this.state.pendingUpgradeCount > 0 && this.state.phase === 'PLAYING') {
       this.openNextUpgradeDraft();
     } else {
+      this._syncCoopUpgradePauseState();
       this._syncAudioTrack();
     }
     this._saveProgressIfSolo(true);
@@ -1349,17 +1450,7 @@ export class GameSimulation {
 
   _syncAudioTrack() {
     const st = this.state;
-    const activeGameplay =
-      st.phase === 'PLAYING' &&
-      (st.coopActive ? st.coopRoomStatus === 'PLAYING' : (
-        !st.activeLab &&
-        !st.showFullMap &&
-        !st.showRegistry &&
-        !st.showSettings &&
-        !st.showHeroSelect &&
-        !st.showCoopModal &&
-        st.pendingUpgradeChoices.length === 0
-      ));
+    const activeGameplay = st.phase === 'PLAYING' && !this.isPaused();
 
     if (!activeGameplay) {
       this.onTrackModeChange('SILENT');
@@ -1382,6 +1473,7 @@ export class GameSimulation {
       st.showHeroSelect ||
       st.showCoopModal ||
       st.pendingUpgradeChoices.length > 0 ||
+      Boolean(st.coopUpgradePaused) ||
       st.coopDownedMs > 0
     );
   }
@@ -1389,7 +1481,12 @@ export class GameSimulation {
   isPaused() {
     const st = this.state;
     if (st.coopActive) {
-      return st.phase !== 'PLAYING' || st.coopRoomStatus !== 'PLAYING';
+      if (st.phase !== 'PLAYING' || st.coopRoomStatus !== 'PLAYING') return true;
+      return (
+        this.isAwaitingLocalUpgrade() ||
+        Boolean(st.coopUpgradePaused) ||
+        st.coopRemotePlayers.some((rp) => Boolean(rp.awaitingUpgrade))
+      );
     }
     return (
       st.phase !== 'PLAYING' ||
@@ -1406,30 +1503,14 @@ export class GameSimulation {
   step(rawDtMs, nowMs = this.nowFn()) {
     const st = this.state;
     st.heroStyle = this.settings.heroStyle;
-    this._syncAudioTrack();
-    if (this.isPaused()) return;
-
     const dtMs = clamp(rawDtMs, 1, 48);
     const dtSec = dtMs / 1000;
     const player = st.player;
-    let banner = st.bannerAnnouncement;
 
-    // Co-op downed respawn countdown
-    if (st.coopActive && st.coopDownedMs > 0) {
-      st.coopDownedMs = Math.max(0, st.coopDownedMs - dtMs);
-      if (st.coopDownedMs === 0) {
-        player.hp = Math.max(1, Math.round(player.maxHp * 0.65));
-        player.invulnMs = 2400;
-        player.x = PLAYER_SPAWN_X;
-        player.y = PLAYER_SPAWN_Y;
-        banner = '¡REAPARECISTE JUNTO A TU ESCUADRÓN!';
-        this.bannerClearAtMs = nowMs + 2500;
-      }
-    }
-
-    // Pre-opening upgrade alarm countdown -> auto-opens 3-card upgrade modal
+    // Pre-opening upgrade alarm countdown runs even if a teammate already paused Co-op to choose
     if (
       st.phase === 'PLAYING' &&
+      (!st.coopActive || st.coopRoomStatus === 'PLAYING') &&
       player.hp > 0 &&
       st.pendingUpgradeCount > 0 &&
       st.pendingUpgradeChoices.length === 0 &&
@@ -1445,11 +1526,29 @@ export class GameSimulation {
         if (st.upgradeAlertTimerMs === 0) {
           this.onPlaySfx('UPGRADE_READY');
           this.openNextUpgradeDraft();
-          if (!st.coopActive) return;
         }
       } else {
         st.upgradeAlertTimerMs = UPGRADE_ALERT_DURATION_MS;
         this.onPlaySfx('UPGRADE_ALARM');
+      }
+    }
+
+    this._syncCoopUpgradePauseState();
+    this._syncAudioTrack();
+    if (this.isPaused()) return;
+
+    let banner = st.bannerAnnouncement;
+
+    // Co-op downed respawn countdown
+    if (st.coopActive && st.coopDownedMs > 0) {
+      st.coopDownedMs = Math.max(0, st.coopDownedMs - dtMs);
+      if (st.coopDownedMs === 0) {
+        player.hp = Math.max(1, Math.round(player.maxHp * 0.65));
+        player.invulnMs = 2400;
+        player.x = PLAYER_SPAWN_X;
+        player.y = PLAYER_SPAWN_Y;
+        banner = '¡REAPARECISTE JUNTO A TU ESCUADRÓN!';
+        this.bannerClearAtMs = nowMs + 2500;
       }
     }
 
@@ -1564,11 +1663,15 @@ export class GameSimulation {
       this.lastShotTimeMs = nowMs;
       const spawnedShots = [];
       const pushShot = (shotObj) => {
-        const tagged = st.coopActive && st.coopRole === 'GUEST'
-          ? { ...shotObj, localPredicted: true, createdAtMs: nowMs }
-          : shotObj;
-        projectiles.push(tagged);
-        spawnedShots.push(shotObj);
+        if (st.coopActive && st.coopRole === 'GUEST') {
+          const csid = `g_${this._nextId()}_${nowMs}`;
+          const withCsid = { ...shotObj, csid };
+          projectiles.push({ ...withCsid, localPredicted: true, createdAtMs: nowMs });
+          spawnedShots.push(withCsid);
+        } else {
+          projectiles.push(shotObj);
+          spawnedShots.push(shotObj);
+        }
       };
       if (player.hero === 'COMMANDO') {
         const count = clamp(player.multiShotCount, 1, 5);
@@ -1696,8 +1799,39 @@ export class GameSimulation {
       }
     }
 
-    // 3b. Co-op GUEST fast client loop (Host simulates enemies & waves authoritatively)
+    // 3b. Co-op GUEST fast 60fps client loop with velocity extrapolation (Host simulates authoritatively)
     if (st.coopActive && st.coopRole === 'GUEST') {
+      st.enemies = (st.enemies || []).map((enemy) => {
+        const eDef = ENEMY_KINDS[enemy.kind];
+        const eVx = enemy.vx || 0;
+        const eVy = enemy.vy || 0;
+        let nx = enemy.x;
+        let ny = enemy.y;
+        if (eDef && (eVx !== 0 || eVy !== 0)) {
+          const [rx, ry] = resolveObstacleCollision(
+            clamp(enemy.x + eVx * dtSec, 50, st.worldWidth - 50),
+            clamp(enemy.y + eVy * dtSec, 50, st.worldHeight - 50),
+            eDef.radius,
+            st.obstacles
+          );
+          nx = rx;
+          ny = ry;
+        }
+        const moving = Math.hypot(eVx, eVy) > 5;
+        return {
+          ...enemy,
+          x: nx,
+          y: ny,
+          walkPhase: enemy.walkPhase + dtSec * (moving ? 8 : 2),
+          hitFlashMs: Math.max(0, (enemy.hitFlashMs || 0) - dtMs),
+          bohrOrbitAngle: enemy.bossKind === 'BOHR'
+            ? (enemy.bohrOrbitAngle || 0) + dtSec * 4.3
+            : enemy.bossKind === 'PROFE_FER'
+              ? (enemy.bohrOrbitAngle || 0) + dtSec * 2.8
+              : (enemy.bohrOrbitAngle || 0),
+        };
+      });
+
       const survivingLocal = [];
       for (const proj of projectiles) {
         const nx = proj.x + proj.vx * dtSec;
@@ -2104,6 +2238,8 @@ export class GameSimulation {
           ...enemy,
           x: rx,
           y: ry,
+          vx: (rx - enemy.x) / dtSec,
+          vy: (ry - enemy.y) / dtSec,
           facingRight: tgt.x >= rx,
           shootCooldownMs: cooldown,
           walkPhase,
@@ -2440,6 +2576,9 @@ export class GameSimulation {
       newlyEarnedUpgrade = true;
       const projectedTier = st.upgradeTier + queuedUpgrades;
       nextKillTarget += 14 + projectedTier * 10;
+    }
+    if (newlyEarnedUpgrade) {
+      st.teamUpgradeRound = (st.teamUpgradeRound || 0) + 1;
     }
     if (newlyEarnedUpgrade && st.pendingUpgradeChoices.length === 0 && st.upgradeAlertTimerMs <= 0) {
       st.upgradeAlertTimerMs = UPGRADE_ALERT_DURATION_MS;

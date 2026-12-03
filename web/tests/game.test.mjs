@@ -37,6 +37,10 @@ import {
   deserializeExplosions,
   deserializePickups,
   deserializeProjectiles,
+  encodeCompactEnemies,
+  encodeCompactExplosions,
+  encodeCompactPickups,
+  encodeCompactProjectiles,
   generateRoomCode,
   normalizeRoomCode,
   serializeEnemies,
@@ -1239,4 +1243,311 @@ test('ARMOR upgrade during Co-op downed state keeps player downed until respawn 
   assert.equal(sim.state.player.maxHp, 118);
   assert.equal(sim.state.player.shield, 15);
   assert.equal(sim.state.player.hp, 0, 'ARMOR must not heal downed HP before respawn countdown completes');
+});
+
+test('Co-op upgrade draft pauses entire match until ALL players finish selecting their upgrades', () => {
+  let hostNow = 1000;
+  let guestNow = 1000;
+  const hostSim = new GameSimulation({ nowFn: () => hostNow });
+  const guestSim = new GameSimulation({ nowFn: () => guestNow });
+
+  hostSim.startCoopMatch('HOST');
+  hostSim.setCoopRemotePlayers([{
+    userId: 'guest_1',
+    playerName: 'Compa',
+    hero: 'COMMANDO',
+    x: 1900,
+    y: 1200,
+    displayX: 1900,
+    displayY: 1200,
+    hp: 100,
+    maxHp: 100,
+    alive: true,
+    awaitingUpgrade: false,
+  }]);
+
+  guestSim.setCoopSession({ active: true, role: 'GUEST', status: 'LOBBY' });
+  guestSim.setCoopRemotePlayers([{
+    userId: 'host_1',
+    playerName: 'Anfitrión',
+    hero: 'COMMANDO',
+    x: 1800,
+    y: 1200,
+    displayX: 1800,
+    displayY: 1200,
+    hp: 100,
+    maxHp: 100,
+    alive: true,
+    awaitingUpgrade: false,
+  }]);
+
+  // Host gets 12 kills -> team upgrade round triggers (pendingUpgradeCount = 1, 1600ms alarm starts)
+  hostSim.state.enemies = [];
+  hostSim.state.waveRemainingToSpawn = 0;
+  for (let i = 0; i < 12; i++) {
+    const z = { ...hostSim.spawnSingleZombieForWave(1, PLAYER_SPAWN_X, PLAYER_SPAWN_Y, 0), id: 6000 + i, hp: 10, x: PLAYER_SPAWN_X + 60, y: PLAYER_SPAWN_Y };
+    hostSim.state.enemies.push(z);
+    hostSim.state.projectiles.push({
+      id: 6100 + i, x: z.x - 2, y: z.y, vx: 400, vy: 0,
+      fromPlayer: true, damage: 50, color: '#FFD54F', radius: 8, lifeMs: 400, kind: 'STANDARD',
+    });
+  }
+  hostNow += 20;
+  hostSim.step(20, hostNow);
+  assert.equal(hostSim.state.teamUpgradeRound, 1);
+  assert.equal(hostSim.state.pendingUpgradeCount, 1);
+
+  // Sync round=1 to Guest so Guest also enters the 1600ms alarm
+  guestSim.applyCoopWorldSnapshot({
+    status: 'PLAYING',
+    waveNumber: 1,
+    teamUpgradeRound: hostSim.state.teamUpgradeRound,
+    coopUpgradePaused: hostSim.state.coopUpgradePaused,
+    coopWaitingNames: hostSim.state.coopWaitingNames,
+    enemiesDefeated: hostSim.state.enemiesDefeated,
+    score: hostSim.state.score,
+    enemies: [],
+    projectiles: [],
+    pickups: [],
+    explosions: [],
+  });
+  assert.equal(guestSim.state.pendingUpgradeCount, 1);
+  assert.ok(guestSim.state.upgradeAlertTimerMs > 0);
+
+  // Advance Host past 1600ms -> Host upgrade modal opens and pauses world
+  for (let i = 0; i < 45; i++) {
+    hostNow += 40;
+    hostSim.step(40, hostNow);
+    if (hostSim.state.pendingUpgradeChoices.length > 0) break;
+  }
+  assert.equal(hostSim.state.pendingUpgradeChoices.length, 3);
+  assert.equal(hostSim.isPaused(), true);
+  assert.equal(hostSim.state.coopUpgradePaused, true);
+
+  // Spawn an enemy and verify Host freezes it while paused
+  hostSim.state.enemies = [{
+    ...hostSim.spawnSingleZombieForWave(1, PLAYER_SPAWN_X, PLAYER_SPAWN_Y, 0),
+    id: 6999, x: PLAYER_SPAWN_X + 250, y: PLAYER_SPAWN_Y, shootCooldownMs: 99999,
+  }];
+  const frozenX = hostSim.state.enemies[0].x;
+  hostSim.setMoveKey('D', true);
+  const frozenPlayerX = hostSim.state.player.x;
+  hostNow += 40;
+  hostSim.step(40, hostNow);
+  assert.equal(hostSim.state.enemies[0].x, frozenX, 'Enemies must stay frozen during upgrade pause');
+  assert.equal(hostSim.state.player.x, frozenPlayerX, 'Player must stay frozen during upgrade pause');
+
+  // Even while Host already paused the match, Guest's 1600ms pre-upgrade alarm must still complete and open Guest's cards
+  for (let i = 0; i < 45; i++) {
+    guestNow += 40;
+    guestSim.step(40, guestNow);
+    if (guestSim.state.pendingUpgradeChoices.length > 0) break;
+  }
+  assert.equal(guestSim.state.pendingUpgradeChoices.length, 3, 'Guest alarm must finish and open draft even while Host paused');
+  assert.equal(guestSim.isAwaitingLocalUpgrade(), true);
+
+  // Host picks a card first, while Guest is still choosing -> match MUST stay paused!
+  hostSim.selectUpgradeCard(hostSim.state.pendingUpgradeChoices[0]);
+  hostSim.setCoopRemotePlayers([{
+    userId: 'guest_1',
+    playerName: 'Compa',
+    hero: 'COMMANDO',
+    x: 1900,
+    y: 1200,
+    displayX: 1900,
+    displayY: 1200,
+    hp: 100,
+    maxHp: 100,
+    alive: true,
+    awaitingUpgrade: true,
+  }]);
+  assert.equal(hostSim.state.pendingUpgradeChoices.length, 0);
+  assert.equal(hostSim.isPaused(), true, 'Host must stay paused until Compa finishes choosing');
+  assert.equal(hostSim.state.coopUpgradePaused, true);
+  assert.ok(hostSim.state.coopWaitingNames.includes('Compa'));
+
+  // World still frozen while waiting for Compa
+  hostNow += 40;
+  hostSim.step(40, hostNow);
+  assert.equal(hostSim.state.enemies[0].x, frozenX);
+
+  // Guest selects card -> awaitingUpgrade becomes false -> Host unpauses cleanly
+  guestSim.selectUpgradeCard(guestSim.state.pendingUpgradeChoices[0]);
+  assert.equal(guestSim.isAwaitingLocalUpgrade(), false);
+  hostSim.setCoopRemotePlayers([{
+    userId: 'guest_1',
+    playerName: 'Compa',
+    hero: 'COMMANDO',
+    x: 1900,
+    y: 1200,
+    displayX: 1900,
+    displayY: 1200,
+    hp: 100,
+    maxHp: 100,
+    alive: true,
+    awaitingUpgrade: false,
+  }]);
+  assert.equal(hostSim.state.coopUpgradePaused, false);
+  assert.equal(hostSim.isPaused(), false);
+  hostNow += 40;
+  hostSim.step(40, hostNow);
+  assert.ok(hostSim.state.player.x > frozenPlayerX, 'Match must resume once all players chose upgrades');
+});
+
+test('Co-op Guest extrapolates enemies smoothly via vx/vy and deduplicates predicted csid bullets', () => {
+  let now = 3000;
+  const sim = new GameSimulation({ nowFn: () => now });
+  sim.setCoopSession({ active: true, role: 'GUEST', status: 'PLAYING' });
+  sim.applyCoopWorldSnapshot({
+    status: 'PLAYING',
+    waveNumber: 1,
+    enemies: [{
+      id: 7701,
+      kind: 'ZOMBIE_SOLDIER',
+      faction: 'ZOMBIE',
+      x: 2200,
+      y: 1200,
+      vx: 100,
+      vy: 0,
+      hp: 100,
+      maxHp: 100,
+      facingRight: true,
+      shootCooldownMs: 99999,
+      walkPhase: 0,
+      hitFlashMs: 0,
+    }],
+    projectiles: [],
+    pickups: [],
+    explosions: [],
+  });
+
+  // Guest extrapolates enemy velocity smoothly across local 60fps frames between Host ticks
+  now += 50;
+  sim.step(50, now);
+  assert.ok(sim.state.enemies[0].x > 2204, `Expected Guest velocity extrapolation, got ${sim.state.enemies[0].x}`);
+
+  // Guest predicts a local bullet via firing; if Host snapshot does not yet have its csid,
+  // it persists briefly, and once Host confirms that csid, Guest deduplicates cleanly
+  sim.setFiring(true);
+  now += 20;
+  sim.step(20, now);
+  sim.setFiring(false);
+  const firedBullet = sim.state.projectiles.find((p) => p.localPredicted && p.csid);
+  assert.ok(firedBullet, 'Guest firing must attach localPredicted and csid');
+
+  // Snapshot before Host received firedBullet.csid -> keep local predicted projectile once
+  sim.applyCoopWorldSnapshot({
+    status: 'PLAYING',
+    waveNumber: 1,
+    enemies: [],
+    projectiles: [],
+    pickups: [],
+    explosions: [],
+  });
+  assert.equal(sim.state.projectiles.length, 1);
+
+  // Snapshot after Host spawned & confirmed csid -> deduplicates to 1 projectile (Host authoritative copy)
+  sim.applyCoopWorldSnapshot({
+    status: 'PLAYING',
+    waveNumber: 1,
+    enemies: [],
+    projectiles: [{
+      id: 12,
+      x: 1880,
+      y: 1200,
+      vx: 600,
+      vy: 0,
+      fromPlayer: true,
+      damage: 25,
+      color: '#FFD54F',
+      radius: 6,
+      lifeMs: 1050,
+      kind: 'STANDARD',
+      csid: firedBullet.csid,
+    }],
+    pickups: [],
+    explosions: [],
+  });
+  assert.equal(sim.state.projectiles.length, 1);
+  assert.equal(sim.state.projectiles[0].id, 12);
+});
+
+test('Compact serializers preserve enemy velocity & csid, and CoopManager dispatches instant GUEST_EVENTS and awaitingUpgrade', async () => {
+  const cEnemies = encodeCompactEnemies([{ id: 5, kind: 'ZOMBIE_SOLDIER', x: 100, y: 200, vx: -85, vy: 42, hp: 50, maxHp: 50 }]);
+  assert.equal(cEnemies[0].vx, -85);
+  assert.equal(deserializeEnemies(cEnemies)[0].vy, 42);
+
+  const cProj = encodeCompactProjectiles([{ id: 6, x: 10, y: 20, vx: 500, vy: 0, fromPlayer: true, damage: 20, csid: 'g_1_9' }]);
+  assert.equal(deserializeProjectiles(cProj)[0].csid, 'g_1_9');
+  assert.equal(deserializePickups(encodeCompactPickups([{ id: 7, x: 5, y: 6, kind: 'MEDKIT' }])).length, 1);
+  assert.equal(deserializeExplosions(encodeCompactExplosions([{ id: 8, x: 5, y: 6, maxRadius: 90 }]))[0].maxRadius, 90);
+
+  const peers = [];
+  const createMockRelay = (opts) => ({
+    roomCode: opts.roomCode,
+    connected: false,
+    async connect() {
+      this.connected = true;
+      peers.push({ opts, relay: this });
+      return true;
+    },
+    publish(msg) {
+      const cloned = JSON.parse(JSON.stringify(msg));
+      queueMicrotask(() => {
+        for (const p of peers) {
+          if (p.opts.roomCode === opts.roomCode && p.relay !== this && p.relay.connected) {
+            p.opts.onMessage(cloned);
+          }
+        }
+      });
+    },
+    close() {
+      this.connected = false;
+    },
+  });
+
+  const cHost = new CloudSyncService();
+  const cGuest = new CloudSyncService();
+  const hostSim = new GameSimulation();
+  const guestSim = new GameSimulation();
+  const guestEventsReceived = [];
+
+  const hostMgr = new CoopManager(cHost, {
+    relayFactory: createMockRelay,
+    rtcEnabled: false,
+    onGuestEvents: (ev) => {
+      guestEventsReceived.push(ev);
+      hostSim.ingestCoopGuestEvents(ev);
+    },
+  });
+  const guestMgr = new CoopManager(cGuest, {
+    relayFactory: createMockRelay,
+    rtcEnabled: false,
+    onWorldSnapshot: (snap) => guestSim.applyCoopWorldSnapshot(snap),
+  });
+
+  const created = await hostMgr.createRoom(hostSim.state, 'Host');
+  guestSim.setCoopSession({ active: true, role: 'GUEST', status: 'LOBBY' });
+  await guestMgr.joinRoom(created.roomCode, guestSim.state, 'Guest');
+  hostSim.startCoopMatch('HOST');
+  await hostMgr.startMatch(hostSim.state);
+  await new Promise((r) => setTimeout(r, 25));
+
+  // Instant shot & pickup claim via queueGuestShots / queueGuestPickupClaim without waiting for player state throttle
+  guestMgr.queueGuestShots([{ x: 1850, y: 1200, vx: 700, vy: 0, damage: 30, kind: 'STANDARD', csid: 'g_shot_1' }]);
+  guestMgr.queueGuestPickupClaim(444);
+  await new Promise((r) => setTimeout(r, 25));
+  assert.ok(guestEventsReceived.some((ev) => ev.shots.some((s) => s.csid === 'g_shot_1')));
+  assert.ok(guestEventsReceived.some((ev) => ev.claimPickupIds.includes(444)));
+
+  // Upgrade modal open -> awaitingUpgrade propagates immediately to Host
+  guestSim.state.pendingUpgradeCount = 1;
+  guestSim.state.upgradeAlertTimerMs = 0;
+  guestSim.openNextUpgradeDraft();
+  await guestMgr.publishLocalPlayer(guestSim.state, 'Guest', true);
+  await new Promise((r) => setTimeout(r, 25));
+  assert.equal(hostMgr.getRemotePlayers()[0]?.awaitingUpgrade, true);
+
+  await guestMgr.leaveRoom();
+  await hostMgr.leaveRoom();
 });
