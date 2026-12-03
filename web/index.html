@@ -8,6 +8,7 @@
     />
     <meta name="theme-color" content="#0E1310" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="MetalChem" />
     <meta name="format-detection" content="telephone=no" />
@@ -25,6 +26,8 @@
 
       <!-- Live HUD Overlay (PLAYING) -->
       <div id="hud-overlay" class="hud-layer hidden">
+        <div id="upgrade-alert-frame" class="upgrade-alert-frame hidden" aria-hidden="true"></div>
+
         <div class="hud-top-row">
           <div class="hud-left-cluster">
             <div class="hud-status-card" id="hud-status-card">
@@ -48,10 +51,10 @@
             </div>
 
             <div class="hud-quick-buttons">
-              <button type="button" id="btn-hud-settings" class="hud-pill-btn">⚙ AJUSTES</button>
-              <button type="button" id="btn-hud-ranking" class="hud-pill-btn emerald">🏆 RANKING (<span id="hud-rank-count">0</span>)</button>
               <button type="button" id="btn-hud-hero" class="hud-pill-btn cyan">🧬 <span id="hud-hero-label">COMANDO (1/5)</span></button>
               <button type="button" id="btn-hud-coop" class="hud-pill-btn amber">👥 <span id="hud-coop-label">CO-OP</span></button>
+              <button type="button" id="btn-hud-ranking" class="hud-pill-btn emerald">🏆 RANK (<span id="hud-rank-count">0</span>)</button>
+              <button type="button" id="btn-hud-settings" class="hud-pill-btn">⚙ AJUSTES</button>
             </div>
           </div>
 
@@ -67,6 +70,13 @@
               </div>
               <div id="boss-ability-label" class="small-label"></div>
             </div>
+            <div id="upgrade-incoming-banner" class="upgrade-incoming-banner hidden">
+              <div class="row-between">
+                <span id="upgrade-incoming-title">🚨 ¡MEJORA ENTRANTE! PREPARANDO CARTAS...</span>
+                <strong id="upgrade-incoming-count" class="amber-text">×1</strong>
+              </div>
+              <div class="progress-bar small"><div id="upgrade-incoming-bar" class="progress-fill amber" style="width: 100%"></div></div>
+            </div>
             <div id="toast-banner" class="toast-banner hidden"></div>
           </div>
 
@@ -74,10 +84,6 @@
             <button type="button" id="btn-minimap" class="minimap-card" aria-label="Abrir mapa completo">
               <canvas id="minimap-canvas" width="228" height="148"></canvas>
               <span class="minimap-caption">🗺 MAPA [M]</span>
-            </button>
-            <button type="button" id="btn-hud-upgrade" class="hud-upgrade-btn hidden" aria-label="Elegir mejora acumulada">
-              <span>✨ ELEGIR MEJORA</span>
-              <span id="hud-upgrade-badge" class="upgrade-count-pill">x1</span>
             </button>
           </div>
         </div>
@@ -114,52 +120,52 @@
         </div>
       </div>
 
-      <!-- Portrait Orientation Helper Banner (non-blocking) -->
-      <div id="orientation-hint" class="orientation-hint hidden">
-        <span>📱 Gira tu iPhone en horizontal (landscape) para mejor campo de visión</span>
-        <button type="button" id="btn-dismiss-orientation" class="btn-outline small">OK</button>
-      </div>
-
       <!-- Mission Briefing Overlay -->
       <div id="briefing-modal" class="modal-backdrop">
         <div class="modal-panel briefing-panel">
           <div class="briefing-left">
             <img src="./assets/mission-banner.jpg" alt="MetalChem Outpost" class="briefing-banner" />
-            <h1 class="brand-title">METALCHEM</h1>
-            <div id="briefing-tier-label" class="emerald-text small-label">Nivel 1 (Z 1–20) • Vence a Dalton para ampliar</div>
-            <div id="cloud-status-row" class="cloud-status-row">
-              <span id="cloud-status-badge" class="small-label muted-label">Modo Local</span>
-              <button type="button" id="btn-google-signin" class="btn-outline small hidden">Iniciar con Google</button>
+            <div class="briefing-brand-box">
+              <h1 class="brand-title">METALCHEM</h1>
+              <div id="briefing-tier-label" class="emerald-text small-label">Nivel 1 (Z 1–20) • Vence a Dalton para ampliar</div>
+              <div id="cloud-status-row" class="cloud-status-row">
+                <span id="cloud-status-badge" class="small-label muted-label">Modo Local</span>
+                <button type="button" id="btn-google-signin" class="btn-outline small hidden">Iniciar con Google</button>
+              </div>
             </div>
           </div>
           <div class="briefing-right">
             <div id="briefing-saved-box" class="saved-box hidden"></div>
-            <p id="briefing-desc" class="muted-copy">
+            <p id="briefing-desc" class="muted-copy briefing-summary">
               Resiste hordas (Zombies → Aliens → Vampiros), recoge elementos químicos y derrota a Dalton (Ol. 10), Schrödinger (Ol. 20), Bohr (Ol. 30) y Profe Fer (Ol. 40).
             </p>
-            <div class="amber-text small-label">MODO DE DISPOSITIVO / CONTROLES</div>
-            <div class="mode-toggle-row">
-              <button type="button" id="btn-mode-celular" class="mode-btn active">📱 Celular (Táctil)</button>
-              <button type="button" id="btn-mode-pc" class="mode-btn">⌨ PC / Teclado</button>
-            </div>
-            <div class="preset-block">
-              <div class="row-between">
-                <span class="cyan-text small-label">CÁMARA (<span id="lbl-briefing-cam-mode">CELULAR</span>)</span>
-                <span id="lbl-briefing-cam-val" class="small-label muted-label">Óptima (100%)</span>
+            <div class="briefing-section-card">
+              <div class="amber-text small-label">DISPOSITIVO Y CÁMARA</div>
+              <div class="mode-toggle-row">
+                <button type="button" id="btn-mode-celular" class="mode-btn active">📱 Celular</button>
+                <button type="button" id="btn-mode-pc" class="mode-btn">⌨ PC / Teclado</button>
               </div>
-              <div class="preset-row">
-                <button type="button" class="preset-btn" data-briefing-cam="0.78">🔭 Amplia</button>
-                <button type="button" class="preset-btn active" data-briefing-cam="1.0">🎯 Óptima</button>
-                <button type="button" class="preset-btn" data-briefing-cam="1.22">🔍 Cercana</button>
+              <div class="preset-block">
+                <div class="row-between">
+                  <span class="cyan-text small-label">CAMPO VISUAL (<span id="lbl-briefing-cam-mode">CELULAR</span>)</span>
+                  <span id="lbl-briefing-cam-val" class="small-label muted-label">Óptima (100%)</span>
+                </div>
+                <div class="preset-row">
+                  <button type="button" class="preset-btn" data-briefing-cam="0.78">🔭 Amplia</button>
+                  <button type="button" class="preset-btn active" data-briefing-cam="1.0">🎯 Óptima</button>
+                  <button type="button" class="preset-btn" data-briefing-cam="1.22">🔍 Cercana</button>
+                </div>
               </div>
             </div>
-            <div class="briefing-actions">
+            <div class="briefing-actions-primary">
               <button type="button" id="btn-start-mission" class="btn-emerald grow">▶ ¡INICIAR!</button>
               <button type="button" id="btn-new-mission" class="btn-outline orange hidden">NUEVA</button>
+            </div>
+            <div class="briefing-actions-secondary">
               <button type="button" id="btn-briefing-coop" class="btn-outline amber">👥 CO-OP</button>
-              <button type="button" id="btn-briefing-heroes" class="btn-outline cyan">🧬</button>
-              <button type="button" id="btn-briefing-ranking" class="btn-outline cyan">🏆 RANKING</button>
-              <button type="button" id="btn-briefing-settings" class="btn-outline amber">⚙</button>
+              <button type="button" id="btn-briefing-heroes" class="btn-outline cyan">🧬 HÉROES</button>
+              <button type="button" id="btn-briefing-ranking" class="btn-outline emerald">🏆 RANKING</button>
+              <button type="button" id="btn-briefing-settings" class="btn-outline">⚙ AJUSTES</button>
             </div>
           </div>
         </div>
@@ -180,7 +186,7 @@
         <div class="modal-panel upgrade-panel">
           <div class="row-between">
             <h2 id="upgrade-modal-title" class="amber-text">✨ MEJORA DE PERSONAJE — NIVEL 1</h2>
-            <button type="button" id="btn-close-upgrade" class="btn-outline small">Después</button>
+            <span class="rarity-badge" style="background:#FFB300">ELIGE 1 CARTA</span>
           </div>
           <p id="upgrade-modal-sub" class="muted-copy center-text"></p>
           <div id="upgrade-cards-grid" class="upgrade-cards-grid"></div>
@@ -254,10 +260,6 @@
               <label class="switch-row">
                 <span>Disparo manual táctil (desactivar para auto-disparo)</span>
                 <input id="chk-mobile-manual-fire" type="checkbox" checked />
-              </label>
-              <label class="switch-row">
-                <span>Aviso para girar a horizontal</span>
-                <input id="chk-mobile-orientation-tip" type="checkbox" checked />
               </label>
             </div>
 
@@ -400,7 +402,7 @@
               </div>
             </div>
             <p id="coop-room-status-box" class="muted-copy">
-              Las salas Co-op crean un mundo nuevo desde cero (Oleada 1) sin tocar tu progreso individual ni contar para el ranking.
+              Juega en línea desde distintos dispositivos (iPhone, Android o PC) solo compartiendo el código de sala. Crea un mundo nuevo desde Oleada 1 sin afectar tu ranking individual.
             </p>
           </div>
 

@@ -17,7 +17,13 @@ import {
   factionForBossCount,
   maxAtomicNumberForBossTier,
 } from '../js/constants.js';
-import { GameSimulation } from '../js/gameEngine.js';
+import { GameSimulation, UPGRADE_ALERT_DURATION_MS } from '../js/gameEngine.js';
+import {
+  buildMqttConnectPacket,
+  buildMqttPublishPacket,
+  buildMqttSubscribePacket,
+  parseMqttFrames,
+} from '../js/mqttRelay.js';
 import {
   getGrassPatternCanvas,
   getHeroSurvivorSprite,
@@ -439,13 +445,13 @@ test('Playable Dalton hero shield waits 45 seconds to recharge after breaking', 
   assert.equal(sim.state.player.heroShieldHp, 120);
 });
 
-test('Upgrades queue non-intrusively, play UPGRADE_READY SFX, and tailor cards per hero', () => {
+test('Upgrades trigger UPGRADE_ALARM pre-alert, count down, auto-open 3 cards with UPGRADE_READY, and tailor cards per hero', () => {
   const sfx = [];
   let now = 1000;
   const sim = new GameSimulation({ onPlaySfx: (e) => sfx.push(e), nowFn: () => now });
   sim.startMission();
 
-  // Place weak zombie in front of player and kill 12+ times
+  // Place weak zombie in front of player and kill 12 times
   sim.state.enemies = [];
   for (let i = 0; i < 12; i++) {
     const z = sim.spawnSingleZombieForWave(1, PLAYER_SPAWN_X, PLAYER_SPAWN_Y, 0);
@@ -470,15 +476,30 @@ test('Upgrades queue non-intrusively, play UPGRADE_READY SFX, and tailor cards p
   sim.step(20, now + 20);
 
   assert.equal(sim.state.pendingUpgradeCount, 1);
-  assert.equal(sim.state.pendingUpgradeChoices.length, 0, 'Must NOT pop modal automatically in player face');
+  assert.equal(sim.state.pendingUpgradeChoices.length, 0, 'Pre-opening alarm must play before modal opens');
+  assert.equal(sim.state.upgradeAlertTimerMs, UPGRADE_ALERT_DURATION_MS);
+  assert.ok(sfx.includes('UPGRADE_ALARM'));
+
+  // Count down 1600ms alert -> auto-opens 3-card upgrade modal with UPGRADE_READY
+  sim.state.enemies = [];
+  sim.state.waveRemainingToSpawn = 0;
+  for (let i = 0; i < 45; i++) {
+    now += 40;
+    sim.step(40, now);
+    if (sim.state.pendingUpgradeChoices.length > 0) break;
+  }
+  assert.equal(sim.state.upgradeAlertTimerMs, 0);
+  assert.equal(sim.state.pendingUpgradeChoices.length, 3);
   assert.ok(sfx.includes('UPGRADE_READY'));
 
-  // Open queued draft via button action, cancel to defer, then reopen & pick
-  assert.equal(sim.openNextUpgradeDraft(), true);
-  assert.equal(sim.state.pendingUpgradeChoices.length, 3);
-  sim.cancelUpgradeDraft();
-  assert.equal(sim.state.pendingUpgradeChoices.length, 0);
+  // Picking one when another is queued chains cleanly to the next 3 cards
+  sim.state.pendingUpgradeCount = 2;
+  sim.selectUpgradeCard(sim.state.pendingUpgradeChoices[0]);
   assert.equal(sim.state.pendingUpgradeCount, 1);
+  assert.equal(sim.state.pendingUpgradeChoices.length, 3);
+  sim.selectUpgradeCard(sim.state.pendingUpgradeChoices[0]);
+  assert.equal(sim.state.pendingUpgradeCount, 0);
+  assert.equal(sim.state.pendingUpgradeChoices.length, 0);
 
   // Commando receives shot modifiers; Boss heroes never receive Commando-only shot modifiers
   const commandoCards = sim.generateThreeUpgradeCards(0, sim._createPlayerState({ hero: 'COMMANDO' }));
@@ -1073,4 +1094,108 @@ test('Local Co-op player IDs stay distinct per tab/instance and CoopManager star
   assert.equal(mgr.status, 'PLAYING');
   assert.equal(mgr.isLobby(), false);
   await mgr.leaveRoom();
+});
+
+test('MQTT 3.1.1 packet helpers encode CONNECT/SUBSCRIBE/PUBLISH and decode chunked frames', () => {
+  const conn = buildMqttConnectPacket('mc_test_123');
+  assert.equal(conn[0], 0x10);
+  const sub = buildMqttSubscribePacket(7, 'metalchem/coop/v1/CHEM42');
+  assert.equal(sub[0], 0x82);
+
+  const msg = { type: 'WORLD_STATE', senderId: 'host_1', payload: { status: 'PLAYING', text: '¡Química! ⚛' } };
+  const json = JSON.stringify(msg);
+  const pkt = buildMqttPublishPacket('metalchem/coop/v1/CHEM42', json);
+  assert.equal(pkt[0], 0x30);
+
+  // Concatenate two packets and slice across arbitrary boundary to verify partial-buffer parsing
+  const combined = new Uint8Array(pkt.length * 2);
+  combined.set(pkt, 0);
+  combined.set(pkt, pkt.length);
+
+  const firstChunk = combined.slice(0, pkt.length + 5);
+  const res1 = parseMqttFrames(firstChunk);
+  assert.equal(res1.packets.length, 1);
+  assert.equal(res1.packets[0].type, 'PUBLISH');
+  assert.equal(res1.packets[0].topic, 'metalchem/coop/v1/CHEM42');
+  assert.deepEqual(JSON.parse(res1.packets[0].payloadText), msg);
+  assert.equal(res1.consumed, pkt.length);
+
+  const rest = firstChunk.slice(res1.consumed);
+  assert.equal(rest.length, 5);
+  const secondMerged = new Uint8Array(rest.length + (combined.length - firstChunk.length));
+  secondMerged.set(rest, 0);
+  secondMerged.set(combined.slice(firstChunk.length), rest.length);
+  const res2 = parseMqttFrames(secondMerged);
+  assert.equal(res2.packets.length, 1);
+  assert.equal(res2.consumed, secondMerged.length);
+  assert.deepEqual(JSON.parse(res2.packets[0].payloadText), msg);
+});
+
+test('CoopManager connects separate devices via cross-device relay handshake and starts together', async () => {
+  const peers = [];
+  const createMockRelay = (opts) => {
+    const relay = {
+      roomCode: opts.roomCode,
+      connected: false,
+      async connect() {
+        this.connected = true;
+        peers.push({ opts, relay });
+        return true;
+      },
+      publish(msg) {
+        const cloned = JSON.parse(JSON.stringify(msg));
+        queueMicrotask(() => {
+          for (const p of peers) {
+            if (p.opts.roomCode === opts.roomCode && p.relay !== relay && p.relay.connected) {
+              p.opts.onMessage(cloned);
+            }
+          }
+        });
+      },
+      close() {
+        this.connected = false;
+      },
+    };
+    return relay;
+  };
+
+  const cHost = new CloudSyncService();
+  const cGuest = new CloudSyncService();
+  const hostSim = new GameSimulation();
+  const guestSim = new GameSimulation();
+
+  const hostMgr = new CoopManager(cHost, {
+    relayFactory: createMockRelay,
+    onGuestEvents: (ev) => hostSim.ingestCoopGuestEvents(ev),
+  });
+  const guestMgr = new CoopManager(cGuest, {
+    relayFactory: createMockRelay,
+    onWorldSnapshot: (snap) => guestSim.applyCoopWorldSnapshot(snap),
+  });
+
+  const created = await hostMgr.createRoom(hostSim.state, 'AnfitrionRemoto');
+  assert.equal(created.ok, true);
+  assert.equal(created.transport, 'relay');
+  assert.equal(hostMgr.getActiveTransportLabel(), 'Multi-Dispositivo (En Línea)');
+
+  guestSim.setCoopSession({ active: true, role: 'GUEST', status: 'LOBBY' });
+  const joined = await guestMgr.joinRoom(created.roomCode, guestSim.state, 'InvitadoMovil');
+  assert.equal(joined.ok, true);
+  assert.equal(joined.transport, 'relay');
+  assert.equal(joined.status, 'LOBBY');
+
+  // Allow microtask delivery of PLAYER_STATE so Host sees Guest in lobby
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(hostMgr.getRemotePlayers().length, 1);
+  assert.equal(hostMgr.getRemotePlayers()[0].playerName, 'InvitadoMovil');
+
+  // Host starts match -> Guest transitions cleanly to PLAYING via relay
+  hostSim.startCoopMatch('HOST');
+  await hostMgr.startMatch(hostSim.state);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(guestMgr.status, 'PLAYING');
+  assert.equal(guestSim.state.phase, 'PLAYING');
+
+  await guestMgr.leaveRoom();
+  await hostMgr.leaveRoom();
 });

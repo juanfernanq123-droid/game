@@ -4,7 +4,7 @@
   "description": "Juego táctico arcade estilo Metal Slug con mapa explorable en la selva, jefes químicos (Dalton, Schrödinger, Bohr), tabla periódica interactiva de 118 elementos y balanceador automático.",
   "start_url": "./",
   "scope": "./",
-  "display": "standalone",
+  "display": "fullscreen",
   "orientation": "landscape",
   "background_color": "#0E1310",
   "theme_color": "#0E1310",

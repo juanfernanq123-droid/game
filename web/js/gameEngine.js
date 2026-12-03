@@ -30,6 +30,8 @@ function hypot(dx, dy) {
   return Math.hypot(dx, dy);
 }
 
+export const UPGRADE_ALERT_DURATION_MS = 1600;
+
 export function waveZombieTarget(wave) {
   return Math.min(110, 6 + wave * 3 + Math.floor((wave * wave) / 3));
 }
@@ -144,7 +146,6 @@ export class GameSimulation {
       pcManualFire: initialSettings.pcManualFire ?? true,
       mobileManualFire: initialSettings.mobileManualFire ?? true,
       pcShowHints: initialSettings.pcShowHints ?? true,
-      mobileShowOrientationTip: initialSettings.mobileShowOrientationTip ?? true,
       heroStyle: HERO_STYLE_THEMES[initialSettings.heroStyle] ? initialSettings.heroStyle : 'CLASSIC',
     };
 
@@ -250,6 +251,7 @@ export class GameSimulation {
       collectedElements: new Set(),
       pendingUpgradeCount: 0,
       pendingUpgradeChoices: [],
+      upgradeAlertTimerMs: 0,
       acquiredUpgrades: [],
       nextUpgradeKillsTarget: 12,
       upgradeTier: 0,
@@ -503,6 +505,8 @@ export class GameSimulation {
       this.state.waveCooldownMs = 0;
       this.state.diedAgainstBoss = false;
       this.state.pendingUpgradeChoices = [];
+      this.state.upgradeAlertTimerMs = this.state.pendingUpgradeCount > 0 ? UPGRADE_ALERT_DURATION_MS : 0;
+      if (this.state.upgradeAlertTimerMs > 0) this.onPlaySfx('UPGRADE_ALARM');
       this.state.showFullMap = false;
       this.state.showSettings = false;
       this.state.showHeroSelect = false;
@@ -545,6 +549,8 @@ export class GameSimulation {
     this.state.waveCooldownMs = 0;
     this.state.diedAgainstBoss = false;
     this.state.pendingUpgradeChoices = [];
+    this.state.upgradeAlertTimerMs = this.state.pendingUpgradeCount > 0 ? UPGRADE_ALERT_DURATION_MS : 0;
+    if (this.state.upgradeAlertTimerMs > 0) this.onPlaySfx('UPGRADE_ALARM');
     this.state.showFullMap = false;
     this.state.showSettings = false;
     this.state.showHeroSelect = false;
@@ -727,6 +733,7 @@ export class GameSimulation {
       this.state.unlockedBossHeroes = new Set();
       this.state.pendingUpgradeCount = 0;
       this.state.pendingUpgradeChoices = [];
+      this.state.upgradeAlertTimerMs = 0;
       this.state.acquiredUpgrades = [];
       this.state.nextUpgradeKillsTarget = 12;
       this.state.upgradeTier = 0;
@@ -830,8 +837,9 @@ export class GameSimulation {
       const projectedTier = st.upgradeTier + st.pendingUpgradeCount;
       st.nextUpgradeKillsTarget += 14 + projectedTier * 10;
     }
-    if (earnedNow) {
-      this.onPlaySfx('UPGRADE_READY');
+    if (earnedNow && st.pendingUpgradeChoices.length === 0 && st.upgradeAlertTimerMs <= 0) {
+      st.upgradeAlertTimerMs = UPGRADE_ALERT_DURATION_MS;
+      this.onPlaySfx('UPGRADE_ALARM');
     }
 
     if (Array.isArray(snapshot.collectedElements)) {
@@ -909,6 +917,7 @@ export class GameSimulation {
   openNextUpgradeDraft() {
     const st = this.state;
     if (st.phase !== 'PLAYING' || st.pendingUpgradeCount <= 0) return false;
+    st.upgradeAlertTimerMs = 0;
     if (st.pendingUpgradeChoices.length > 0) return true;
     this.clearMovementAndFire();
     st.showFullMap = false;
@@ -952,8 +961,11 @@ export class GameSimulation {
     this.state.player.shield = Math.min(120, this.state.player.shield + (isFinalTier ? 30 : 18));
     if (isFinalTier) {
       this.state.pendingUpgradeCount += 1;
-      this.onPlaySfx('UPGRADE_READY');
-      this.state.bannerAnnouncement = '¡RECOMPENSA: +1 MEJORA ACUMULADA Y ESCUDO!';
+      if (this.state.pendingUpgradeChoices.length === 0 && this.state.upgradeAlertTimerMs <= 0) {
+        this.state.upgradeAlertTimerMs = UPGRADE_ALERT_DURATION_MS;
+        this.onPlaySfx('UPGRADE_ALARM');
+      }
+      this.state.bannerAnnouncement = '¡RECOMPENSA: +1 MEJORA ENTRANTE Y ESCUDO!';
     } else {
       this.state.bannerAnnouncement = '¡ACIERTO QUÍMICO: +ESCUDO Y SALUD!';
     }
@@ -1083,11 +1095,16 @@ export class GameSimulation {
     this.state.pendingUpgradeCount = Math.max(0, this.state.pendingUpgradeCount - 1);
     this.state.upgradeTier += 1;
     this.state.pendingUpgradeChoices = [];
+    this.state.upgradeAlertTimerMs = 0;
     this.state.acquiredUpgrades.push(card);
     if (!this.state.coopActive) this.state.hasSavedProgress = true;
     this.state.bannerAnnouncement = `MEJORA [${card.rarity.label}]: ${card.title}`;
 
-    this._syncAudioTrack();
+    if (this.state.pendingUpgradeCount > 0 && this.state.phase === 'PLAYING') {
+      this.openNextUpgradeDraft();
+    } else {
+      this._syncAudioTrack();
+    }
     this._saveProgressIfSolo(true);
   }
 
@@ -1406,6 +1423,32 @@ export class GameSimulation {
         player.y = PLAYER_SPAWN_Y;
         banner = '¡REAPARECISTE JUNTO A TU ESCUADRÓN!';
         this.bannerClearAtMs = nowMs + 2500;
+      }
+    }
+
+    // Pre-opening upgrade alarm countdown -> auto-opens 3-card upgrade modal
+    if (
+      st.phase === 'PLAYING' &&
+      player.hp > 0 &&
+      st.pendingUpgradeCount > 0 &&
+      st.pendingUpgradeChoices.length === 0 &&
+      !st.activeLab &&
+      !st.showFullMap &&
+      !st.showRegistry &&
+      !st.showSettings &&
+      !st.showHeroSelect &&
+      !st.showCoopModal
+    ) {
+      if (st.upgradeAlertTimerMs > 0) {
+        st.upgradeAlertTimerMs = Math.max(0, st.upgradeAlertTimerMs - dtMs);
+        if (st.upgradeAlertTimerMs === 0) {
+          this.onPlaySfx('UPGRADE_READY');
+          this.openNextUpgradeDraft();
+          if (!st.coopActive) return;
+        }
+      } else {
+        st.upgradeAlertTimerMs = UPGRADE_ALERT_DURATION_MS;
+        this.onPlaySfx('UPGRADE_ALARM');
       }
     }
 
@@ -2386,7 +2429,7 @@ export class GameSimulation {
       }
     }
 
-    // 8. Accumulate Queued Upgrades (non-blocking — no popup in face!)
+    // 8. Trigger Pre-Opening Upgrade Alarm & Queued Upgrades
     const totalDefeated = st.enemiesDefeated + killsDelta;
     let queuedUpgrades = st.pendingUpgradeCount;
     let nextKillTarget = st.nextUpgradeKillsTarget;
@@ -2397,11 +2440,12 @@ export class GameSimulation {
       const projectedTier = st.upgradeTier + queuedUpgrades;
       nextKillTarget += 14 + projectedTier * 10;
     }
-    if (newlyEarnedUpgrade) {
-      this.onPlaySfx('UPGRADE_READY');
+    if (newlyEarnedUpgrade && st.pendingUpgradeChoices.length === 0 && st.upgradeAlertTimerMs <= 0) {
+      st.upgradeAlertTimerMs = UPGRADE_ALERT_DURATION_MS;
+      this.onPlaySfx('UPGRADE_ALARM');
       if (!banner) {
-        banner = `✨ ¡MEJORA DISPONIBLE (x${queuedUpgrades})! Toca el botón bajo el mapa`;
-        this.bannerClearAtMs = nowMs + 3200;
+        banner = `🚨 ¡MEJORA ENTRANTE (×${queuedUpgrades})! PREPARANDO CARTAS...`;
+        this.bannerClearAtMs = nowMs + UPGRADE_ALERT_DURATION_MS + 200;
       }
     }
 

@@ -10,6 +10,7 @@ import {
 import { GameAudioEngine } from './audio.js';
 import {
   GameSimulation,
+  UPGRADE_ALERT_DURATION_MS,
   serializeUpgradeCard,
 } from './gameEngine.js';
 import {
@@ -189,9 +190,31 @@ async function bootstrap() {
     saveLocalSettings(sim.settings);
   }
 
-  // Unlock iOS Safari Web Audio on first user interaction
+  // Native Fullscreen + Horizontal Lock & iOS Safari Web Audio Unlock
+  let fullscreenTried = false;
+  async function ensureNativeFullscreenHorizontal() {
+    fullscreenTried = true;
+    try {
+      const docEl = document.documentElement;
+      if (!document.fullscreenElement && !document.webkitFullscreenElement) {
+        const req = docEl.requestFullscreen || docEl.webkitRequestFullscreen;
+        if (req) {
+          await Promise.resolve(req.call(docEl, { navigationUI: 'hide' })).catch(() => {});
+        }
+      }
+    } catch {}
+    try {
+      if (screen?.orientation?.lock) {
+        await screen.orientation.lock('landscape').catch(() => {});
+      }
+    } catch {}
+  }
+
   const unlockAudioOnce = () => {
     audioEngine.unlock();
+    if (!fullscreenTried) {
+      ensureNativeFullscreenHorizontal();
+    }
   };
   window.addEventListener('pointerdown', unlockAudioOnce, { passive: true });
   window.addEventListener('touchstart', unlockAudioOnce, { passive: true });
@@ -214,39 +237,40 @@ async function bootstrap() {
   const fullmapCanvas = $('fullmap-canvas');
   const fullmapCtx = fullmapCanvas.getContext('2d');
 
+  const appRoot = $('app-root');
   let viewW = window.innerWidth;
   let viewH = window.innerHeight;
-  let orientationDismissed = false;
-
-  function updateOrientationHint() {
-    const hint = $('orientation-hint');
-    const isPortraitMobile = viewH > viewW && ('ontouchstart' in window || navigator.maxTouchPoints > 0);
-    const allowed = sim.settings.controlMode === 'CELULAR' && sim.settings.mobileShowOrientationTip;
-    hint.classList.toggle('hidden', !isPortraitMobile || orientationDismissed || !allowed);
-  }
+  let isForceLandscape = false;
 
   function resizeCanvases() {
     const dpr = Math.min(2, window.devicePixelRatio || 1);
-    viewW = window.innerWidth;
-    viewH = window.innerHeight;
+    const rawW = window.innerWidth;
+    const rawH = window.innerHeight;
+    isForceLandscape = rawH > rawW;
+    appRoot.classList.toggle('force-landscape', isForceLandscape);
+    viewW = isForceLandscape ? rawH : rawW;
+    viewH = isForceLandscape ? rawW : rawH;
     worldCanvas.width = Math.floor(viewW * dpr);
     worldCanvas.height = Math.floor(viewH * dpr);
     worldCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    updateOrientationHint();
   }
   window.addEventListener('resize', resizeCanvases);
+  window.addEventListener('orientationchange', resizeCanvases);
   resizeCanvases();
-  $('btn-dismiss-orientation').addEventListener('click', () => {
-    orientationDismissed = true;
-    $('orientation-hint').classList.add('hidden');
-  });
+
+  function getCanvasLocalCoords(e) {
+    const rect = worldCanvas.getBoundingClientRect();
+    if (!isForceLandscape) {
+      return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    }
+    return { x: e.clientY - rect.top, y: rect.right - e.clientX };
+  }
 
   // PC Mouse Aim & Click-to-fire
   let mouseScreen = null;
   let mousePointerDown = false;
   worldCanvas.addEventListener('mousemove', (e) => {
-    const rect = worldCanvas.getBoundingClientRect();
-    mouseScreen = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    mouseScreen = getCanvasLocalCoords(e);
   });
   worldCanvas.addEventListener('mouseleave', () => {
     mouseScreen = null;
@@ -259,8 +283,7 @@ async function bootstrap() {
     if (e.button !== 0) return;
     if (sim.settings.controlMode !== 'PC' || sim.isPaused()) return;
     unlockAudioOnce();
-    const rect = worldCanvas.getBoundingClientRect();
-    mouseScreen = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    mouseScreen = getCanvasLocalCoords(e);
     mousePointerDown = true;
     sim.setFiring(true);
   });
@@ -271,7 +294,7 @@ async function bootstrap() {
     }
   });
 
-  // Multi-touch Joystick (tracks pointerId)
+  // Multi-touch Joystick (tracks pointerId; supports forced-landscape 90deg CSS rotation)
   const joyZone = $('joystick-zone');
   const joyKnob = $('joystick-knob');
   let joyPointerId = null;
@@ -280,9 +303,12 @@ async function bootstrap() {
     const rect = joyZone.getBoundingClientRect();
     const cx = rect.left + rect.width / 2;
     const cy = rect.top + rect.height / 2;
-    const maxR = Math.max(20, (rect.width - joyKnob.offsetWidth) / 2);
-    const dx = clientX - cx;
-    const dy = clientY - cy;
+    const baseSize = joyZone.offsetWidth || 128;
+    const knobSize = joyKnob.offsetWidth || 52;
+    const screenScale = Math.max(0.4, rect.width / baseSize);
+    const maxR = Math.max(20, (baseSize - knobSize) / 2);
+    const dx = isForceLandscape ? (clientY - cy) / screenScale : (clientX - cx) / screenScale;
+    const dy = isForceLandscape ? (cx - clientX) / screenScale : (clientY - cy) / screenScale;
     const dist = Math.hypot(dx, dy);
     const clampedX = dist > maxR && dist > 0.001 ? (dx / dist) * maxR : dx;
     const clampedY = dist > maxR && dist > 0.001 ? (dy / dist) * maxR : dy;
@@ -345,7 +371,6 @@ async function bootstrap() {
 
     if (e.code === 'Escape') {
       if (st.activeLab) sim.closeActiveLab();
-      else if (st.pendingUpgradeChoices.length > 0) sim.cancelUpgradeDraft();
       else if (st.showCoopModal) sim.toggleCoopModal(false);
       else if (st.showSettings) sim.toggleSettings(false);
       else if (st.showRegistry) sim.toggleRegistry(false);
@@ -377,8 +402,6 @@ async function bootstrap() {
     } else if (e.code === 'KeyM') {
       sim.toggleFullMap();
       syncAllDom();
-    } else if (e.code === 'KeyU') {
-      if (sim.openNextUpgradeDraft()) syncAllDom();
     }
   });
 
@@ -405,17 +428,20 @@ async function bootstrap() {
 
   $('btn-start-mission').addEventListener('click', () => {
     unlockAudioOnce();
+    ensureNativeFullscreenHorizontal();
     sim.startMission();
     syncAllDom();
   });
   $('btn-new-mission').addEventListener('click', () => {
     unlockAudioOnce();
+    ensureNativeFullscreenHorizontal();
     sim.startFreshWaveOne();
     syncAllDom();
   });
   $('btn-retry-mission').addEventListener('click', () => {
     if (coop.isGuest()) return;
     unlockAudioOnce();
+    ensureNativeFullscreenHorizontal();
     if (coop.isHost()) {
       sim.startCoopMatch('HOST');
       coop.publishHostWorld(sim.state, true);
@@ -452,6 +478,7 @@ async function bootstrap() {
   $('btn-close-coop').addEventListener('click', () => { sim.toggleCoopModal(false); syncAllDom(); });
   $('btn-coop-play').addEventListener('click', () => {
     unlockAudioOnce();
+    ensureNativeFullscreenHorizontal();
     if (coop.status === 'PLAYING') {
       sim.toggleCoopModal(false);
     }
@@ -515,6 +542,7 @@ async function bootstrap() {
   $('btn-coop-start-match').addEventListener('click', async () => {
     if (!coop.isHost()) return;
     unlockAudioOnce();
+    ensureNativeFullscreenHorizontal();
     sim.startCoopMatch('HOST');
     await coop.startMatch(sim.state);
     sim.toggleCoopModal(false);
@@ -550,14 +578,6 @@ async function bootstrap() {
   });
 
   $('btn-minimap').addEventListener('click', () => { sim.toggleFullMap(); syncAllDom(); });
-  $('btn-hud-upgrade').addEventListener('click', () => {
-    unlockAudioOnce();
-    if (sim.openNextUpgradeDraft()) syncAllDom();
-  });
-  $('btn-close-upgrade').addEventListener('click', () => {
-    sim.cancelUpgradeDraft();
-    syncAllDom();
-  });
   $('btn-close-fullmap').addEventListener('click', () => { sim.toggleFullMap(); syncAllDom(); });
   $('btn-close-fullmap-cta').addEventListener('click', () => { sim.toggleFullMap(); syncAllDom(); });
   $('btn-interact-lab').addEventListener('click', () => {
@@ -593,12 +613,6 @@ async function bootstrap() {
   $('chk-mobile-manual-fire').addEventListener('change', (e) => {
     sim.settings.mobileManualFire = e.target.checked;
     persistSettings();
-    syncAllDom();
-  });
-  $('chk-mobile-orientation-tip').addEventListener('change', (e) => {
-    sim.settings.mobileShowOrientationTip = e.target.checked;
-    persistSettings();
-    updateOrientationHint();
     syncAllDom();
   });
   $('rng-pc-cam-zoom').addEventListener('input', (e) => {
@@ -765,7 +779,6 @@ async function bootstrap() {
     $('rng-mobile-hud-scale').value = String(sim.settings.mobileHudScale);
     $('lbl-mobile-hud-scale').textContent = `${Math.round(sim.settings.mobileHudScale * 100)}%`;
     $('chk-mobile-manual-fire').checked = sim.settings.mobileManualFire;
-    $('chk-mobile-orientation-tip').checked = sim.settings.mobileShowOrientationTip;
 
     $('rng-pc-cam-zoom').value = String(sim.settings.pcCameraZoom);
     $('lbl-pc-cam-zoom').textContent = describeCamZoom(sim.settings.pcCameraZoom);
@@ -810,7 +823,7 @@ async function bootstrap() {
             <span class="rarity-badge" style="background:${c.rarity.color}">${c.badgeText}</span>
           </div>
         `).join('')
-        : '<div class="muted-copy">Aún no has elegido cartas de mejora. Vence enemigos en combate y pulsa el botón debajo del mapa cuando esté listo.</div>';
+        : '<div class="muted-copy">Aún no has elegido cartas de mejora. Vence enemigos en combate y las mejoras se abrirán automáticamente tras la alarma previa.</div>';
 
       const heroSpecificPill = p.hero === 'COMMANDO'
         ? `<div class="stat-pill"><span>Disparo Comando</span><strong>×${p.multiShotCount} • Perf ${Math.round(p.pierceChance * 100)}% • Bal ${Math.round(p.bulletSizeMultiplier * 100)}%</strong></div>`
@@ -1064,10 +1077,14 @@ async function bootstrap() {
       const squadCount = coop.active ? coop.getAllPlayers().length : 0;
       $('hud-coop-label').textContent = coop.active ? `${coop.roomCode} (${squadCount})` : 'CO-OP';
 
-      const upgBtn = $('btn-hud-upgrade');
-      upgBtn.classList.toggle('hidden', st.pendingUpgradeCount <= 0);
-      if (st.pendingUpgradeCount > 0) {
-        $('hud-upgrade-badge').textContent = `×${st.pendingUpgradeCount}`;
+      const alertActive = st.upgradeAlertTimerMs > 0 && st.pendingUpgradeCount > 0 && st.pendingUpgradeChoices.length === 0;
+      $('upgrade-alert-frame').classList.toggle('hidden', !alertActive);
+      const upgBanner = $('upgrade-incoming-banner');
+      upgBanner.classList.toggle('hidden', !alertActive);
+      if (alertActive) {
+        const pct = Math.max(0, Math.min(100, (st.upgradeAlertTimerMs / UPGRADE_ALERT_DURATION_MS) * 100));
+        $('upgrade-incoming-count').textContent = `×${st.pendingUpgradeCount}`;
+        $('upgrade-incoming-bar').style.width = `${pct.toFixed(1)}%`;
       }
 
       // Boss Banner
@@ -1123,8 +1140,7 @@ async function bootstrap() {
       if (!isCel) {
         const aimPart = sim.settings.pcAimMode === 'MOUSE' ? '[Ratón] Apuntar' : 'Auto-apuntado';
         const firePart = sim.settings.pcManualFire ? '[Clic/Espacio] Disparar' : 'Auto-disparo ON';
-        const upgPart = st.pendingUpgradeCount > 0 ? ' • [U] Mejora' : '';
-        hintsEl.textContent = `PC: [AWSD] Mover • ${aimPart} • ${firePart} • [E] Lab • [M] Mapa${upgPart}`;
+        hintsEl.textContent = `PC: [AWSD] Mover • ${aimPart} • ${firePart} • [E] Lab • [M] Mapa`;
       }
       joyZone.style.transform = `scale(${scale})`;
       fireBtn.style.transform = `scale(${scale})`;
@@ -1155,8 +1171,6 @@ async function bootstrap() {
         }
       }
     }
-
-    updateOrientationHint();
 
     // Briefing Modal
     const showBriefing = st.phase === 'BRIEFING' && !st.showRegistry && !st.showSettings && !st.showHeroSelect && !st.showCoopModal;
@@ -1305,9 +1319,8 @@ async function bootstrap() {
         `;
       }).join('');
     } else {
-      $('coop-room-status-box').textContent = cloud.mode === 'firebase' && !cloud.currentUser
-        ? 'Inicia sesión con Google en Ajustes/Inicio para jugar en salas globales entre dispositivos distintos, o crea una sala local para probar entre pestañas.'
-        : 'Crea una sala en modo espera y comparte el código para empezar juntos un mundo nuevo desde Oleada 1.';
+      $('coop-room-status-box').textContent =
+        'Crea una sala en modo espera y comparte el código con amigos en otro celular o PC para empezar juntos desde Oleada 1 (sin cuenta obligatoria).';
     }
     if (coop.error) {
       const errEl = $('coop-error-msg');
@@ -1363,6 +1376,7 @@ async function bootstrap() {
     const prevNearby = sim.state.nearbyLab?.type || null;
     const prevHeroOpen = sim.state.showHeroSelect;
     const prevBanner = sim.state.bannerAnnouncement;
+    const prevAlertActive = sim.state.upgradeAlertTimerMs > 0;
 
     if (sim.settings.controlMode === 'PC' && sim.settings.pcAimMode === 'MOUSE' && mouseScreen) {
       const cam = computeCameraView({
@@ -1388,6 +1402,11 @@ async function bootstrap() {
 
     sim.step(dtMs, nowWall);
 
+    if (sim.state.upgradeAlertTimerMs > 0 && sim.state.pendingUpgradeChoices.length === 0) {
+      const pct = Math.max(0, Math.min(100, (sim.state.upgradeAlertTimerMs / UPGRADE_ALERT_DURATION_MS) * 100));
+      $('upgrade-incoming-bar').style.width = `${pct.toFixed(1)}%`;
+    }
+
     if (coop.active) {
       coop.publishLocalPlayer(sim.state, getLocalPlayerName());
       if (coop.isHost() && coop.status !== 'LOBBY') {
@@ -1408,6 +1427,7 @@ async function bootstrap() {
       prevElems !== sim.state.collectedElements.size ||
       prevUpgradesLen !== sim.state.pendingUpgradeChoices.length ||
       prevPendingUpgCount !== sim.state.pendingUpgradeCount ||
+      prevAlertActive !== (sim.state.upgradeAlertTimerMs > 0) ||
       prevNearby !== (sim.state.nearbyLab?.type || null) ||
       prevHeroOpen !== sim.state.showHeroSelect ||
       prevBanner !== sim.state.bannerAnnouncement;

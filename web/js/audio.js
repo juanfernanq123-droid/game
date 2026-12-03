@@ -305,6 +305,27 @@ export class GameAudioEngine {
         });
         break;
       }
+      case 'UPGRADE_ALARM': {
+        const pulses = [
+          { t: 0, f1: 680, f2: 960 },
+          { t: 0.24, f1: 740, f2: 1080 },
+          { t: 0.48, f1: 880, f2: 1280 },
+        ];
+        for (const p of pulses) {
+          const osc = ctx.createOscillator();
+          const g = ctx.createGain();
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(p.f1, t + p.t);
+          osc.frequency.linearRampToValueAtTime(p.f2, t + p.t + 0.14);
+          g.gain.setValueAtTime(vol * 0.48, t + p.t);
+          g.gain.exponentialRampToValueAtTime(0.001, t + p.t + 0.18);
+          osc.connect(g);
+          g.connect(ctx.destination);
+          osc.start(t + p.t);
+          osc.stop(t + p.t + 0.19);
+        }
+        break;
+      }
       case 'UPGRADE_READY': {
         const notes = [587.33, 739.99, 880, 1174.66];
         notes.forEach((f, idx) => {

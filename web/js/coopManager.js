@@ -1,5 +1,7 @@
 // Real-time Co-op Room Synchronization Manager
-// Supports Firebase Firestore (cross-device anywhere) + BroadcastChannel (same-browser local fallback)
+// Supports Firebase Firestore, zero-config Cross-Device WSS Relay (iOS/Android/PC), and BroadcastChannel
+
+import { MqttWssRelay } from './mqttRelay.js';
 
 const ROOM_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
@@ -194,21 +196,27 @@ export function deserializeExplosions(rawJson) {
 }
 
 export class CoopManager {
-  constructor(cloudService, { onWorldSnapshot = () => {}, onGuestEvents = () => {}, onStatusChange = () => {} } = {}) {
+  constructor(cloudService, {
+    onWorldSnapshot = () => {},
+    onGuestEvents = () => {},
+    onStatusChange = () => {},
+    relayFactory = null,
+  } = {}) {
     this.cloud = cloudService;
     this.onWorldSnapshot = onWorldSnapshot;
     this.onGuestEvents = onGuestEvents;
     this.onStatusChange = onStatusChange;
+    this._relayFactory = relayFactory;
 
     this.active = false;
-    this.transport = null; // 'firebase' | 'broadcast'
+    this.transport = null; // 'firebase' | 'relay' | 'broadcast'
     this.roomCode = null;
     this.role = null; // 'HOST' | 'GUEST'
     this.hostId = null;
     this.hostName = '';
     this.status = 'LOBBY'; // 'LOBBY' | 'PLAYING' | 'GAME_OVER'
     this.ready = true;
-    this.worldTick = 0;
+    this.worldTick = 1;
     this.createdAtServerValue = null;
     this.error = null;
 
@@ -222,6 +230,8 @@ export class CoopManager {
     this._unsubRoom = null;
     this._unsubPlayers = null;
     this._bc = null;
+    this._relay = null;
+    this._relayConnected = false;
     this._lastPlayerPushMs = 0;
     this._lastWorldPushMs = 0;
     this._lastRoomCreatedAt = null;
@@ -259,13 +269,17 @@ export class CoopManager {
 
   getActiveTransportLabel() {
     if (!this.active) {
-      return this.cloud.mode === 'firebase' && this.cloud.currentUser
-        ? 'Firebase Nube (cualquier dispositivo)'
-        : 'Modo Local (pestañas del mismo navegador)';
+      if (this.cloud.mode === 'firebase' && this.cloud.currentUser) {
+        return 'Firebase Nube (cualquier dispositivo)';
+      }
+      if (typeof window !== 'undefined' && typeof WebSocket !== 'undefined') {
+        return 'Multi-Dispositivo (En Línea)';
+      }
+      return 'Modo Local (pestañas del mismo navegador)';
     }
-    return this.transport === 'firebase'
-      ? 'Firebase Nube (Tiempo Real)'
-      : 'Sala Local (Pestañas)';
+    if (this.transport === 'firebase') return 'Firebase Nube (Tiempo Real)';
+    if (this._relayConnected) return 'Multi-Dispositivo (En Línea)';
+    return 'Sala Local (Pestañas)';
   }
 
   getAllPlayers(nowMs = Date.now()) {
@@ -377,15 +391,21 @@ export class CoopManager {
       }
     }
 
-    // Local BroadcastChannel transport (multiple browser tabs / windows on same origin)
-    this.transport = 'broadcast';
+    // Cross-device MQTT-over-WSS relay + same-browser BroadcastChannel
+    this.transport = 'relay';
     this.active = true;
     this._attachBroadcastChannel(code);
+    await this._attachRelay(code);
     this._lastHostSnapshot = this._buildRoomPayload(lobbyPreviewState, cleanName, true, null, 'LOBBY');
-    this.publishLocalPlayer(lobbyPreviewState, cleanName, true);
-    this._bc?.postMessage({ type: 'WORLD_STATE', payload: this._lastHostSnapshot });
+    await this.publishLocalPlayer(lobbyPreviewState, cleanName, true);
+    this._postRealtimeMsg({ type: 'WORLD_STATE', payload: this._lastHostSnapshot });
     this.onStatusChange();
-    return { ok: true, roomCode: code, transport: 'broadcast', status: 'LOBBY' };
+    return {
+      ok: true,
+      roomCode: code,
+      transport: this._relayConnected ? 'relay' : 'broadcast',
+      status: 'LOBBY',
+    };
   }
 
   async joinRoom(rawCode, simState, playerName) {
@@ -437,37 +457,49 @@ export class CoopManager {
       }
     }
 
-    // Local BroadcastChannel fallback: verify a live Host actually responds before confirming join
-    if (typeof BroadcastChannel === 'undefined') {
+    const canBroadcast = typeof BroadcastChannel !== 'undefined';
+    const canRelay = Boolean(this._relayFactory) || (typeof window !== 'undefined' && typeof WebSocket !== 'undefined');
+    if (!canBroadcast && !canRelay) {
       this.roomCode = null;
       this.role = null;
-      return { ok: false, error: 'Este navegador no soporta salas locales.' };
+      return { ok: false, error: 'Este navegador no soporta salas en tiempo real.' };
     }
 
-    this.transport = 'broadcast';
+    this.transport = 'relay';
     this.active = true;
     this._attachBroadcastChannel(code);
+    await this._attachRelay(code);
 
+    const waitMs = this._relayConnected ? 2400 : 750;
     const handshake = await new Promise((resolve) => {
+      let retryTimer = null;
       const timer = setTimeout(() => {
+        if (retryTimer) clearTimeout(retryTimer);
         this._pendingPingResolve = null;
         resolve(null);
-      }, 900);
+      }, waitMs);
       this._pendingPingResolve = (welcomeMsg) => {
         clearTimeout(timer);
+        if (retryTimer) clearTimeout(retryTimer);
         this._pendingPingResolve = null;
         resolve(welcomeMsg);
       };
-      this._bc?.postMessage({ type: 'PING_ROOM', roomCode: code, senderId: uid });
+      this._postRealtimeMsg({ type: 'PING_ROOM', roomCode: code });
+      if (this._relayConnected) {
+        retryTimer = setTimeout(() => {
+          if (this._pendingPingResolve) {
+            this._postRealtimeMsg({ type: 'PING_ROOM', roomCode: code });
+          }
+        }, 450);
+      }
     });
 
     if (!handshake || !handshake.room) {
       await this.leaveRoom();
-      const missingMsg =
-        this.cloud.mode === 'firebase' && !this.cloud.currentUser
-          ? `No se encontró la sala ${code} en este navegador. Si tu compañero está en otro celular/PC, ambos deben iniciar sesión con Google.`
-          : `No se encontró ninguna sala activa con código ${code} en este navegador (si es otro dispositivo, requiere Firebase Web + sesión Google).`;
-      return { ok: false, error: missingMsg };
+      return {
+        ok: false,
+        error: `No se encontró ninguna sala activa con código ${code}. Asegúrate de que el anfitrión tenga la sala abierta e internet activo.`,
+      };
     }
 
     if (Array.isArray(handshake.players)) {
@@ -478,7 +510,12 @@ export class CoopManager {
     this._emitRoomSnapshot(handshake.room);
     await this.publishLocalPlayer(simState, cleanName, true);
     this.onStatusChange();
-    return { ok: true, roomCode: code, transport: 'broadcast', status: this.status };
+    return {
+      ok: true,
+      roomCode: code,
+      transport: this._relayConnected ? 'relay' : 'broadcast',
+      status: this.status,
+    };
   }
 
   async startMatch(simState) {
@@ -489,8 +526,8 @@ export class CoopManager {
     this.processedGuestClaimIds.clear();
     await this.publishLocalPlayer(simState, this.hostName, true);
     await this.publishHostWorld(simState, true);
-    if (this.transport === 'broadcast' && this._bc && this._lastHostSnapshot) {
-      this._bc.postMessage({ type: 'MATCH_START', payload: this._lastHostSnapshot });
+    if (this.transport !== 'firebase' && this._lastHostSnapshot) {
+      this._postRealtimeMsg({ type: 'MATCH_START', payload: this._lastHostSnapshot });
     }
     this.onStatusChange();
   }
@@ -513,15 +550,22 @@ export class CoopManager {
       this._unsubPlayers();
       this._unsubPlayers = null;
     }
-    if (this._bc) {
+    if (this._bc || this._relay) {
       try {
-        this._bc.postMessage({ type: 'PLAYER_LEFT', userId: uid });
-        this._bc.close();
+        this._postRealtimeMsg({ type: 'PLAYER_LEFT', userId: uid });
       } catch {
-        // Ignore close errors
+        // Ignore send errors
       }
+    }
+    if (this._bc) {
+      try { this._bc.close(); } catch {}
       this._bc = null;
     }
+    if (this._relay) {
+      try { this._relay.close(); } catch {}
+      this._relay = null;
+    }
+    this._relayConnected = false;
 
     if (prevCode && prevTransport === 'firebase' && this.cloud._db && this.cloud._fb && this.cloud.currentUser) {
       try {
@@ -754,39 +798,74 @@ export class CoopManager {
     );
   }
 
+  _postRealtimeMsg(msg) {
+    const envelope = { ...msg, senderId: this.getMyId() };
+    if (this._bc) {
+      try { this._bc.postMessage(envelope); } catch {}
+    }
+    if (this._relay && this._relay.connected) {
+      this._relay.publish(envelope);
+    }
+  }
+
+  _handleRealtimeMsg(msg) {
+    if (!msg || !this.active) return;
+    const myId = this.getMyId();
+    if (msg.senderId && msg.senderId === myId) return;
+
+    if (msg.type === 'PLAYER_STATE') {
+      this._ingestRemotePlayer(msg.payload);
+      this.onStatusChange();
+    } else if (msg.type === 'WORLD_STATE' || msg.type === 'MATCH_START') {
+      this._emitRoomSnapshot(msg.payload);
+      this.onStatusChange();
+    } else if (msg.type === 'PLAYER_LEFT' && msg.userId) {
+      if (msg.userId === this.hostId && this.isGuest()) {
+        this.error = 'El anfitrión cerró la sala cooperativa.';
+        this.leaveRoom();
+        return;
+      }
+      this.playersById.delete(msg.userId);
+      this.onStatusChange();
+    } else if (msg.type === 'PING_ROOM' && this.isHost() && msg.roomCode === this.roomCode) {
+      this._postRealtimeMsg({
+        type: 'ROOM_WELCOME',
+        roomCode: this.roomCode,
+        room: this._lastHostSnapshot,
+        players: this.getAllPlayers(),
+      });
+    } else if (msg.type === 'ROOM_WELCOME' && msg.roomCode === this.roomCode && this._pendingPingResolve) {
+      this._pendingPingResolve(msg);
+    } else if (msg.type === 'REQUEST_WORLD' && this.isHost() && this._lastHostSnapshot) {
+      this._postRealtimeMsg({ type: 'WORLD_STATE', payload: this._lastHostSnapshot });
+    }
+  }
+
   _attachBroadcastChannel(code) {
     if (typeof BroadcastChannel === 'undefined') return;
     this._bc = new BroadcastChannel(`metalchem_coop_${code}`);
-    this._bc.onmessage = (event) => {
-      const msg = event.data;
-      if (!msg) return;
-      if (msg.type === 'PLAYER_STATE') {
-        this._ingestRemotePlayer(msg.payload);
+    this._bc.onmessage = (event) => this._handleRealtimeMsg(event.data);
+  }
+
+  async _attachRelay(code) {
+    const shouldCreate = Boolean(this._relayFactory) || (typeof window !== 'undefined' && typeof WebSocket !== 'undefined');
+    if (!shouldCreate) return false;
+
+    const uid = this.getMyId().replace(/[^a-zA-Z0-9_]/g, '').slice(-8);
+    const clientId = `mc_${uid}_${Math.random().toString(36).slice(2, 6)}`;
+    const opts = {
+      roomCode: code,
+      clientId,
+      onMessage: (msg) => this._handleRealtimeMsg(msg),
+      onDisconnect: () => {
+        this._relayConnected = false;
         this.onStatusChange();
-      } else if (msg.type === 'WORLD_STATE' || msg.type === 'MATCH_START') {
-        this._emitRoomSnapshot(msg.payload);
-        this.onStatusChange();
-      } else if (msg.type === 'PLAYER_LEFT' && msg.userId) {
-        if (msg.userId === this.hostId && this.isGuest()) {
-          this.error = 'El anfitrión cerró la sala cooperativa.';
-          this.leaveRoom();
-          return;
-        }
-        this.playersById.delete(msg.userId);
-        this.onStatusChange();
-      } else if (msg.type === 'PING_ROOM' && this.isHost() && msg.roomCode === this.roomCode) {
-        this._bc?.postMessage({
-          type: 'ROOM_WELCOME',
-          roomCode: this.roomCode,
-          room: this._lastHostSnapshot,
-          players: this.getAllPlayers(),
-        });
-      } else if (msg.type === 'ROOM_WELCOME' && msg.roomCode === this.roomCode && this._pendingPingResolve) {
-        this._pendingPingResolve(msg);
-      } else if (msg.type === 'REQUEST_WORLD' && this.isHost() && this._lastHostSnapshot) {
-        this._bc.postMessage({ type: 'WORLD_STATE', payload: this._lastHostSnapshot });
-      }
+      },
     };
+    this._relay = this._relayFactory ? this._relayFactory(opts) : new MqttWssRelay(opts);
+    const ok = await this._relay.connect(2400);
+    this._relayConnected = Boolean(ok);
+    return this._relayConnected;
   }
 
   interpolateRemotePlayers(dtMs) {
@@ -805,7 +884,7 @@ export class CoopManager {
   async publishLocalPlayer(simState, playerName, force = false) {
     if (!this.active || !this.roomCode) return;
     const now = Date.now();
-    const minInterval = this.status === 'LOBBY' ? 320 : 90;
+    const minInterval = this.status === 'LOBBY' ? 320 : 95;
     if (!force && now - this._lastPlayerPushMs < minInterval) return;
     this._lastPlayerPushMs = now;
 
@@ -821,17 +900,17 @@ export class CoopManager {
       return;
     }
 
-    if (this.transport === 'broadcast' && this._bc) {
+    if (this.transport === 'relay' || this.transport === 'broadcast') {
       const payload = this._buildPlayerPayload(simState, playerName, null);
       this._ingestRemotePlayer(payload);
-      this._bc.postMessage({ type: 'PLAYER_STATE', payload });
+      this._postRealtimeMsg({ type: 'PLAYER_STATE', payload });
     }
   }
 
   async publishHostWorld(simState, force = false) {
     if (!this.isHost() || !this.roomCode) return;
     const now = Date.now();
-    if (!force && now - this._lastWorldPushMs < 110) return;
+    if (!force && now - this._lastWorldPushMs < 115) return;
     this._lastWorldPushMs = now;
     this.worldTick += 1;
 
@@ -846,10 +925,10 @@ export class CoopManager {
       return;
     }
 
-    if (this.transport === 'broadcast' && this._bc) {
+    if (this.transport === 'relay' || this.transport === 'broadcast') {
       const payload = this._buildRoomPayload(simState, this.hostName, true, null);
       this._lastHostSnapshot = payload;
-      this._bc.postMessage({ type: 'WORLD_STATE', payload });
+      this._postRealtimeMsg({ type: 'WORLD_STATE', payload });
     }
   }
 }
