@@ -108,6 +108,8 @@
         "waveRemainingToSpawn": { "type": "integer" },
         "bossesDefeatedCount": { "type": "integer" },
         "lastClearedBossWave": { "type": "integer" },
+        "enemiesDefeated": { "type": "integer" },
+        "score": { "type": "integer" },
         "worldTick": { "type": "integer" },
         "collectedElements": { "type": "array", "items": { "type": "string" } },
         "unlockedBossHeroes": { "type": "array", "items": { "type": "string" } },
@@ -128,6 +130,8 @@
         "waveRemainingToSpawn",
         "bossesDefeatedCount",
         "lastClearedBossWave",
+        "enemiesDefeated",
+        "score",
         "worldTick",
         "collectedElements",
         "unlockedBossHeroes",
@@ -165,6 +169,7 @@
         "walkAnimPhase": { "type": "number" },
         "kills": { "type": "integer" },
         "alive": { "type": "boolean" },
+        "ready": { "type": "boolean" },
         "pendingShotsJson": { "type": "string" },
         "claimPickupIdsJson": { "type": "string" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -190,6 +195,7 @@
         "walkAnimPhase",
         "kills",
         "alive",
+        "ready",
         "pendingShotsJson",
         "claimPickupIdsJson",
         "updatedAt"

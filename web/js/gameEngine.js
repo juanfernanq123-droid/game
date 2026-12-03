@@ -127,6 +127,7 @@ export class GameSimulation {
     this.lastShotTimeMs = 0;
     this.bannerClearAtMs = 0;
     this.streamSpawnTimerMs = 0;
+    this._soloSnapshot = null;
 
     this.settings = {
       controlMode: initialSettings.controlMode === 'PC' ? 'PC' : 'CELULAR',
@@ -232,6 +233,7 @@ export class GameSimulation {
       showCoopModal: false,
       coopActive: false,
       coopRole: null,
+      coopRoomStatus: 'LOBBY',
       coopRemotePlayers: [],
       coopDownedMs: 0,
       heroStyle: this.settings.heroStyle,
@@ -549,7 +551,7 @@ export class GameSimulation {
     this.state.bannerAnnouncement = `¡OLEADA ${targetWave} INICIADA!`;
 
     this._syncAudioTrack();
-    this.onSaveProgress(this.state, true);
+    if (!this.state.coopActive) this.onSaveProgress(this.state, true);
   }
 
   startFreshWaveOne() {
@@ -561,7 +563,92 @@ export class GameSimulation {
     this.state.unlockedBossHeroes = prevUnlocked;
     this.state.player = this._createPlayerState({ hero: prevHero });
     this._syncAudioTrack();
-    this.onSaveProgress(this.state, true);
+    if (!this.state.coopActive) this.onSaveProgress(this.state, true);
+  }
+
+  _saveProgressIfSolo(immediate = false) {
+    if (!this.state.coopActive) {
+      this.onSaveProgress(this.state, immediate);
+    }
+  }
+
+  _syncRankingIfSolo(immediate = false) {
+    if (!this.state.coopActive) {
+      this.onSyncRanking(this.state, immediate);
+    }
+  }
+
+  captureSoloSnapshot() {
+    if (this._soloSnapshot || this.state.coopActive) return;
+    const s = this.state;
+    this._soloSnapshot = {
+      phase: s.phase === 'GAME_OVER' ? 'BRIEFING' : s.phase,
+      player: { ...s.player },
+      labs: s.labs.map((l) => ({ ...l })),
+      enemies: s.enemies.map((e) => ({ ...e })),
+      waveNumber: s.waveNumber,
+      waveRemainingToSpawn: s.waveRemainingToSpawn,
+      waveCooldownMs: s.waveCooldownMs,
+      bossesDefeatedCount: s.bossesDefeatedCount,
+      lastClearedBossWave: s.lastClearedBossWave,
+      score: s.score,
+      enemiesDefeated: s.enemiesDefeated,
+      collectedElements: new Set(s.collectedElements),
+      unlockedBossHeroes: new Set(s.unlockedBossHeroes),
+      pendingUpgradeCount: s.pendingUpgradeCount,
+      acquiredUpgrades: [...s.acquiredUpgrades],
+      nextUpgradeKillsTarget: s.nextUpgradeKillsTarget,
+      upgradeTier: s.upgradeTier,
+      hasSavedProgress: s.hasSavedProgress,
+    };
+  }
+
+  restoreSoloSnapshot() {
+    const snap = this._soloSnapshot;
+    if (!snap) return;
+    this._soloSnapshot = null;
+    this.clearMovementAndFire();
+    const restored = this._createInitialState('BRIEFING');
+    restored.player = this._createPlayerState({ ...snap.player, vx: 0, vy: 0, invulnMs: 0, slowMs: 0 });
+    restored.labs = snap.labs.map((l) => ({ ...l }));
+    restored.enemies = snap.enemies.map((e) => ({ ...e }));
+    restored.waveNumber = snap.waveNumber;
+    restored.waveRemainingToSpawn = snap.waveRemainingToSpawn;
+    restored.waveCooldownMs = snap.waveCooldownMs;
+    restored.bossesDefeatedCount = snap.bossesDefeatedCount;
+    restored.lastClearedBossWave = snap.lastClearedBossWave;
+    restored.score = snap.score;
+    restored.enemiesDefeated = snap.enemiesDefeated;
+    restored.collectedElements = new Set(snap.collectedElements);
+    restored.unlockedBossHeroes = new Set(snap.unlockedBossHeroes);
+    restored.pendingUpgradeCount = snap.pendingUpgradeCount;
+    restored.acquiredUpgrades = [...snap.acquiredUpgrades];
+    restored.nextUpgradeKillsTarget = snap.nextUpgradeKillsTarget;
+    restored.upgradeTier = snap.upgradeTier;
+    restored.hasSavedProgress = snap.hasSavedProgress;
+    this.state = restored;
+    this._syncAudioTrack();
+  }
+
+  startCoopMatch(role = this.state.coopRole || 'HOST') {
+    this.captureSoloSnapshot();
+    this.clearMovementAndFire();
+    this.bannerClearAtMs = this.nowFn() + 3600;
+    const fresh = this._createInitialState('PLAYING');
+    if (role === 'GUEST') {
+      // Guest starts cleanly at Wave 1 with no local enemies until Host snapshot arrives
+      fresh.enemies = [];
+      fresh.waveRemainingToSpawn = 0;
+    }
+    fresh.coopActive = true;
+    fresh.coopRole = role;
+    fresh.coopRoomStatus = 'PLAYING';
+    fresh.coopRemotePlayers = [...(this.state.coopRemotePlayers || [])];
+    fresh.showCoopModal = false;
+    fresh.hasSavedProgress = false;
+    fresh.bannerAnnouncement = '¡PARTIDA CO-OP INICIADA — OLEADA 1 (DESDE CERO)!';
+    this.state = fresh;
+    this._syncAudioTrack();
   }
 
   interactWithNearbyLab() {
@@ -584,7 +671,7 @@ export class GameSimulation {
   closeActiveLab() {
     this.state.activeLab = null;
     this._syncAudioTrack();
-    this.onSaveProgress(this.state, false);
+    this._saveProgressIfSolo(false);
   }
 
   toggleSettings(open) {
@@ -601,12 +688,48 @@ export class GameSimulation {
     this._syncAudioTrack();
   }
 
-  setCoopSession({ active, role }) {
-    this.state.coopActive = Boolean(active);
-    this.state.coopRole = active ? role : null;
-    this.state.coopDownedMs = 0;
+  setCoopSession({ active, role, status = 'LOBBY' }) {
     if (!active) {
+      this.state.coopActive = false;
+      this.state.coopRole = null;
+      this.state.coopRoomStatus = 'LOBBY';
+      this.state.coopDownedMs = 0;
       this.state.coopRemotePlayers = [];
+      if (this._soloSnapshot) {
+        this.restoreSoloSnapshot();
+      } else {
+        this._syncAudioTrack();
+      }
+      return;
+    }
+
+    this.captureSoloSnapshot();
+    this.clearMovementAndFire();
+    this.state.coopActive = true;
+    this.state.coopRole = role || 'GUEST';
+    this.state.coopRoomStatus = status || 'LOBBY';
+    this.state.coopDownedMs = 0;
+    if (this.state.coopRoomStatus === 'LOBBY') {
+      // Keep world frozen cleanly in LOBBY with zero combat or damage until Host clicks Start
+      this.state.phase = 'BRIEFING';
+      this.state.player = this._createPlayerState();
+      this.state.enemies = [];
+      this.state.projectiles = [];
+      this.state.pickups = [];
+      this.state.explosions = [];
+      this.state.waveNumber = 1;
+      this.state.waveRemainingToSpawn = 0;
+      this.state.bossesDefeatedCount = 0;
+      this.state.lastClearedBossWave = 0;
+      this.state.score = 0;
+      this.state.enemiesDefeated = 0;
+      this.state.collectedElements = new Set();
+      this.state.unlockedBossHeroes = new Set();
+      this.state.pendingUpgradeCount = 0;
+      this.state.pendingUpgradeChoices = [];
+      this.state.acquiredUpgrades = [];
+      this.state.nextUpgradeKillsTarget = 12;
+      this.state.upgradeTier = 0;
     }
     this._syncAudioTrack();
   }
@@ -617,7 +740,7 @@ export class GameSimulation {
 
   ingestCoopGuestEvents({ shots = [], claimPickupIds = [] } = {}) {
     const st = this.state;
-    if (!st.coopActive || st.coopRole !== 'HOST') return;
+    if (!st.coopActive || st.coopRole !== 'HOST' || st.coopRoomStatus !== 'PLAYING') return;
     for (const s of shots) {
       st.projectiles.push({
         id: this._nextId(),
@@ -659,9 +782,36 @@ export class GameSimulation {
   }
 
   applyCoopWorldSnapshot(snapshot) {
-    const st = this.state;
-    if (!snapshot || !st.coopActive || st.coopRole !== 'GUEST') return;
+    const st0 = this.state;
+    if (!snapshot || !st0.coopActive || st0.coopRole !== 'GUEST') return;
     const now = this.nowFn();
+    const prevRoomStatus = st0.coopRoomStatus;
+    const nextStatus = snapshot.status || 'LOBBY';
+    st0.coopRoomStatus = nextStatus;
+
+    if (nextStatus === 'LOBBY') {
+      // Waiting room: do not start combat, do not deal damage, reset cleanly to Wait state
+      st0.phase = 'BRIEFING';
+      st0.waveNumber = 1;
+      st0.waveRemainingToSpawn = 0;
+      st0.enemies = [];
+      st0.projectiles = [];
+      st0.pickups = [];
+      st0.explosions = [];
+      st0.enemiesDefeated = 0;
+      st0.score = 0;
+      st0.player.hp = st0.player.maxHp;
+      st0.coopDownedMs = 0;
+      this._syncAudioTrack();
+      return;
+    }
+
+    if (nextStatus === 'PLAYING' && (st0.phase !== 'PLAYING' || prevRoomStatus === 'LOBBY') && st0.phase !== 'GAME_OVER') {
+      this.startCoopMatch('GUEST');
+    }
+
+    const st = this.state;
+    st.coopRoomStatus = nextStatus;
 
     const prevWave = st.waveNumber;
     const prevBosses = st.bossesDefeatedCount;
@@ -669,6 +819,20 @@ export class GameSimulation {
     st.waveRemainingToSpawn = Math.max(0, snapshot.waveRemainingToSpawn || 0);
     st.bossesDefeatedCount = Math.max(0, snapshot.bossesDefeatedCount || 0);
     st.lastClearedBossWave = Math.max(0, snapshot.lastClearedBossWave || 0);
+    st.enemiesDefeated = Math.max(0, Number(snapshot.enemiesDefeated ?? st.enemiesDefeated));
+    st.score = Math.max(0, Number(snapshot.score ?? st.score));
+
+    // Shared team kill counter grants upgrades to Guest too!
+    let earnedNow = false;
+    while (st.phase === 'PLAYING' && st.player.hp > 0 && st.enemiesDefeated >= st.nextUpgradeKillsTarget) {
+      st.pendingUpgradeCount += 1;
+      earnedNow = true;
+      const projectedTier = st.upgradeTier + st.pendingUpgradeCount;
+      st.nextUpgradeKillsTarget += 14 + projectedTier * 10;
+    }
+    if (earnedNow) {
+      this.onPlaySfx('UPGRADE_READY');
+    }
 
     if (Array.isArray(snapshot.collectedElements)) {
       for (const sym of snapshot.collectedElements) {
@@ -695,24 +859,18 @@ export class GameSimulation {
     const hostProjectiles = Array.isArray(snapshot.projectiles) ? snapshot.projectiles : [];
     st.projectiles = [...hostProjectiles, ...recentLocal];
 
-    if (st.waveNumber > prevWave) {
-      if (st.phase === 'PLAYING') {
-        st.pendingUpgradeCount += 1;
-        this.onPlaySfx('UPGRADE_READY');
-      }
-      if (st.coopDownedMs > 0) {
-        st.coopDownedMs = 0;
-        st.player.hp = Math.round(st.player.maxHp * 0.75);
-        st.player.invulnMs = 2400;
-        st.player.x = PLAYER_SPAWN_X;
-        st.player.y = PLAYER_SPAWN_Y;
-      }
+    if (st.waveNumber > prevWave && st.coopDownedMs > 0) {
+      st.coopDownedMs = 0;
+      st.player.hp = Math.round(st.player.maxHp * 0.75);
+      st.player.invulnMs = 2400;
+      st.player.x = PLAYER_SPAWN_X;
+      st.player.y = PLAYER_SPAWN_Y;
     }
 
-    if (snapshot.status === 'GAME_OVER' && st.phase !== 'GAME_OVER') {
+    if (nextStatus === 'GAME_OVER' && st.phase !== 'GAME_OVER') {
       st.phase = 'GAME_OVER';
       this.clearMovementAndFire();
-    } else if (snapshot.status === 'PLAYING' && st.phase === 'GAME_OVER') {
+    } else if (nextStatus === 'PLAYING' && st.phase === 'GAME_OVER') {
       st.phase = 'PLAYING';
       st.coopDownedMs = 0;
       st.player.hp = st.player.maxHp;
@@ -736,7 +894,7 @@ export class GameSimulation {
     this.state.showRegistry = Boolean(open);
     this.state.showFullMap = false;
     this._syncAudioTrack();
-    if (open) this.onSyncRanking(this.state, true);
+    if (open) this._syncRankingIfSolo(true);
   }
 
   toggleFullMap() {
@@ -783,7 +941,7 @@ export class GameSimulation {
     this.state.newlyUnlockedBoss = null;
     this.state.bannerAnnouncement = `¡PERSONAJE ACTIVO: ${hero.displayName}!`;
     this._syncAudioTrack();
-    this.onSaveProgress(this.state, true);
+    this._saveProgressIfSolo(true);
     return true;
   }
 
@@ -799,7 +957,7 @@ export class GameSimulation {
     } else {
       this.state.bannerAnnouncement = '¡ACIERTO QUÍMICO: +ESCUDO Y SALUD!';
     }
-    this.onSaveProgress(this.state, false);
+    this._saveProgressIfSolo(false);
   }
 
   selectUpgradeCard(card) {
@@ -926,11 +1084,11 @@ export class GameSimulation {
     this.state.upgradeTier += 1;
     this.state.pendingUpgradeChoices = [];
     this.state.acquiredUpgrades.push(card);
-    this.state.hasSavedProgress = true;
+    if (!this.state.coopActive) this.state.hasSavedProgress = true;
     this.state.bannerAnnouncement = `MEJORA [${card.rarity.label}]: ${card.title}`;
 
     this._syncAudioTrack();
-    this.onSaveProgress(this.state, true);
+    this._saveProgressIfSolo(true);
   }
 
   _rollRarity(luckBonus) {
@@ -1175,7 +1333,7 @@ export class GameSimulation {
     const st = this.state;
     const activeGameplay =
       st.phase === 'PLAYING' &&
-      (st.coopActive || (
+      (st.coopActive ? st.coopRoomStatus === 'PLAYING' : (
         !st.activeLab &&
         !st.showFullMap &&
         !st.showRegistry &&
@@ -1198,6 +1356,7 @@ export class GameSimulation {
     const st = this.state;
     return (
       st.phase !== 'PLAYING' ||
+      (st.coopActive && st.coopRoomStatus !== 'PLAYING') ||
       Boolean(st.activeLab) ||
       st.showFullMap ||
       st.showRegistry ||
@@ -1212,7 +1371,7 @@ export class GameSimulation {
   isPaused() {
     const st = this.state;
     if (st.coopActive) {
-      return st.phase !== 'PLAYING';
+      return st.phase !== 'PLAYING' || st.coopRoomStatus !== 'PLAYING';
     }
     return (
       st.phase !== 'PLAYING' ||
@@ -2308,21 +2467,23 @@ export class GameSimulation {
     st.collectedElements = newElements;
     st.pendingUpgradeCount = queuedUpgrades;
     st.nextUpgradeKillsTarget = nextKillTarget;
-    st.hasSavedProgress = st.hasSavedProgress || unlockedNewElement || advancedWave || beatBoss || totalDefeated > 0;
+    st.hasSavedProgress = st.coopActive
+      ? st.hasSavedProgress
+      : (st.hasSavedProgress || unlockedNewElement || advancedWave || beatBoss || totalDefeated > 0);
     st.bannerAnnouncement = banner;
 
     this._syncAudioTrack();
 
     if (died) {
       this.clearMovementAndFire();
-      this.onSaveProgress(st, true);
-      this.onSyncRanking(st, true);
+      this._saveProgressIfSolo(true);
+      this._syncRankingIfSolo(true);
     } else {
       if (unlockedNewElement || advancedWave || beatBoss || newlyEarnedUpgrade) {
-        this.onSaveProgress(st, beatBoss);
+        this._saveProgressIfSolo(beatBoss);
       }
       if (killsDelta > 0 || beatBoss || advancedWave) {
-        this.onSyncRanking(st, beatBoss);
+        this._syncRankingIfSolo(beatBoss);
       }
     }
   }

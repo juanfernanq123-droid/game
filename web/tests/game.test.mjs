@@ -38,6 +38,8 @@ import {
   serializePickups,
   serializeProjectiles,
 } from '../js/coopManager.js';
+import { CloudSyncService } from '../js/cloudSync.js';
+import { CoopManager } from '../js/coopManager.js';
 import { computeCameraView, renderRadarMap, renderWorld } from '../js/renderer.js';
 
 test('ALL_ELEMENTS contains 118 valid periodic elements with valences, oxidation states, and neutrons', () => {
@@ -825,8 +827,7 @@ test('CoopManager serializers roundtrip enemies, projectiles, pickups, explosion
 test('Co-op Host simulates multi-target AI, processes guest shots/pickups, and keeps world live during modals', () => {
   let now = 1000;
   const sim = new GameSimulation({ nowFn: () => now });
-  sim.startMission();
-  sim.setCoopSession({ active: true, role: 'HOST' });
+  sim.startCoopMatch('HOST');
   sim.setCoopRemotePlayers([{
     userId: 'guest_1',
     playerName: 'Aliado',
@@ -841,7 +842,7 @@ test('Co-op Host simulates multi-target AI, processes guest shots/pickups, and k
     alive: true,
   }]);
 
-  // Modal open during co-op blocks local input only, does NOT pause shared world
+  // Modal open during active co-op combat blocks local input only, does NOT pause shared world
   sim.toggleSettings(true);
   assert.equal(sim.isLocalInputBlocked(), true);
   assert.equal(sim.isPaused(), false);
@@ -872,7 +873,7 @@ test('Co-op Host simulates multi-target AI, processes guest shots/pickups, and k
   assert.ok(movedZ.hp < movedZ.maxHp, 'Ingested guest shot must hit enemy');
 });
 
-test('Co-op Guest emits shot/pickup callbacks, applies Host snapshots, and supports downed respawn', () => {
+test('Co-op Guest emits shot/pickup callbacks, shares team kills/upgrades, and renders off-screen teammate waypoints', () => {
   let now = 2000;
   const sentShots = [];
   const claimedIds = [];
@@ -881,27 +882,44 @@ test('Co-op Guest emits shot/pickup callbacks, applies Host snapshots, and suppo
     onCoopShotsFired: (shots) => sentShots.push(...shots),
     onCoopPickupClaimed: (id) => claimedIds.push(id),
   });
-  sim.startMission();
-  sim.setCoopSession({ active: true, role: 'GUEST' });
+  sim.setCoopSession({ active: true, role: 'GUEST', status: 'LOBBY' });
   sim.setCoopRemotePlayers([{
     userId: 'host_1',
     playerName: 'Anfitrión',
     hero: 'COMMANDO',
-    x: 1900,
+    x: 3400,
     y: 1200,
-    displayX: 1900,
+    displayX: 3400,
     displayY: 1200,
     hp: 100,
     maxHp: 100,
     alive: true,
   }]);
 
+  // Lobby snapshot -> must remain safely paused with zero enemies & full HP
+  assert.equal(sim.isPaused(), true);
+  sim.applyCoopWorldSnapshot({
+    status: 'LOBBY',
+    waveNumber: 1,
+    enemiesDefeated: 0,
+    score: 0,
+    enemies: [],
+    projectiles: [],
+    pickups: [],
+    explosions: [],
+  });
+  assert.equal(sim.isPaused(), true);
+  assert.equal(sim.state.player.hp, 100);
+
+  // Host starts match -> Guest enters Wave 1 PLAYING & receives shared team kills + upgrades
   sim.applyCoopWorldSnapshot({
     status: 'PLAYING',
     waveNumber: 2,
     waveRemainingToSpawn: 3,
     bossesDefeatedCount: 0,
     lastClearedBossWave: 0,
+    enemiesDefeated: 14,
+    score: 650,
     collectedElements: ['Li'],
     unlockedBossHeroes: [],
     enemies: [{ ...sim.spawnSingleZombieForWave(2, PLAYER_SPAWN_X, PLAYER_SPAWN_Y, 0), id: 8801, x: PLAYER_SPAWN_X + 120, y: PLAYER_SPAWN_Y }],
@@ -909,7 +927,11 @@ test('Co-op Guest emits shot/pickup callbacks, applies Host snapshots, and suppo
     pickups: [{ id: 8802, x: PLAYER_SPAWN_X, y: PLAYER_SPAWN_Y, kind: 'ELEMENT_CAPSULE', elementSymbol: 'Be', ageMs: 0 }],
     explosions: [],
   });
+  assert.equal(sim.state.phase, 'PLAYING');
+  assert.equal(sim.state.coopRoomStatus, 'PLAYING');
   assert.equal(sim.state.waveNumber, 2);
+  assert.equal(sim.state.enemiesDefeated, 14);
+  assert.equal(sim.state.score, 650);
   assert.equal(sim.state.pendingUpgradeCount, 1);
   assert.equal(sim.state.collectedElements.has('Li'), true);
 
@@ -927,7 +949,7 @@ test('Co-op Guest emits shot/pickup callbacks, applies Host snapshots, and suppo
   assert.equal(sim.state.phase, 'PLAYING');
   assert.equal(sim.state.coopDownedMs, 12000);
 
-  // Render world + radar safely with remote teammate
+  // Render world (including off-screen teammate waypoint arrow + redesigned field-outpost labs) + radar safely
   const noop = () => {};
   const mockCtx = {
     fillStyle: '', strokeStyle: '', lineWidth: 1, globalAlpha: 1, font: '',
@@ -944,7 +966,19 @@ test('Co-op Guest emits shot/pickup callbacks, applies Host snapshots, and suppo
   });
 
   // Host enters downed respawn countdown then revives after 12s
-  sim.setCoopSession({ active: true, role: 'HOST' });
+  sim.startCoopMatch('HOST');
+  sim.setCoopRemotePlayers([{
+    userId: 'guest_1',
+    playerName: 'Aliado',
+    hero: 'COMMANDO',
+    x: 1900,
+    y: 1200,
+    displayX: 1900,
+    displayY: 1200,
+    hp: 100,
+    maxHp: 100,
+    alive: true,
+  }]);
   sim.state.enemies = [];
   sim.state.waveRemainingToSpawn = 0;
   sim.state.player.hp = 0;
@@ -961,4 +995,82 @@ test('Co-op Guest emits shot/pickup callbacks, applies Host snapshots, and suppo
   assert.ok(sim.state.player.hp > 0);
 });
 
+test('Co-op Lobby creates isolated world from zero, restores Solo progress on leave, and blocks global ranking sync', () => {
+  let saveCalls = 0;
+  let rankCalls = 0;
+  const sim = new GameSimulation({
+    onSaveProgress: () => { saveCalls += 1; },
+    onSyncRanking: () => { rankCalls += 1; },
+  });
 
+  // Establish existing Solo progress
+  sim.startMission();
+  sim.state.waveNumber = 6;
+  sim.state.enemiesDefeated = 55;
+  sim.state.score = 4200;
+  sim.state.collectedElements.add('Fe');
+  sim.state.hasSavedProgress = true;
+
+  // Enter Co-op LOBBY -> must preserve Solo snapshot, start at Wave 1 / 0 kills, and stay paused
+  sim.setCoopSession({ active: true, role: 'HOST', status: 'LOBBY' });
+  assert.equal(sim.isPaused(), true);
+  assert.equal(sim.state.waveNumber, 1);
+  assert.equal(sim.state.enemiesDefeated, 0);
+  assert.equal(sim.state.collectedElements.size, 0);
+
+  // Even calling step() while in LOBBY must not unpause or spawn kills/ranking
+  sim.step(30, 5000);
+  assert.equal(sim.isPaused(), true);
+  assert.equal(rankCalls, 0);
+
+  // Start Co-op match -> starts from zero Wave 1 and kills NEVER trigger ranking or solo save
+  sim.startCoopMatch('HOST');
+  assert.equal(sim.isPaused(), false);
+  assert.equal(sim.state.waveNumber, 1);
+  assert.equal(sim.state.enemiesDefeated, 0);
+  assert.equal(sim.state.collectedElements.size, 0);
+
+  const z = { ...sim.spawnSingleZombieForWave(1, PLAYER_SPAWN_X, PLAYER_SPAWN_Y, 0), id: 9991, hp: 10, x: PLAYER_SPAWN_X + 60, y: PLAYER_SPAWN_Y };
+  sim.state.enemies = [z];
+  sim.state.projectiles = [{
+    id: 9992, x: z.x - 4, y: z.y, vx: 500, vy: 0,
+    fromPlayer: true, damage: 40, color: '#FFD54F', radius: 8, lifeMs: 400, kind: 'STANDARD',
+  }];
+  saveCalls = 0;
+  rankCalls = 0;
+  sim.step(20, 5100);
+  assert.equal(sim.state.enemiesDefeated, 1);
+  assert.equal(saveCalls, 0, 'Co-op kills must NOT overwrite Solo progress');
+  assert.equal(rankCalls, 0, 'Co-op kills must NOT sync to global ranking');
+
+  sim.toggleRegistry(true);
+  assert.equal(rankCalls, 0, 'Opening ranking in Co-op must NOT sync Co-op stats');
+  sim.toggleRegistry(false);
+
+  // Leaving Co-op restores Solo progress cleanly
+  sim.setCoopSession({ active: false, role: null });
+  assert.equal(sim.state.coopActive, false);
+  assert.equal(sim.state.waveNumber, 6);
+  assert.equal(sim.state.enemiesDefeated, 55);
+  assert.equal(sim.state.score, 4200);
+  assert.equal(sim.state.collectedElements.has('Fe'), true);
+});
+
+test('Local Co-op player IDs stay distinct per tab/instance and CoopManager starts rooms in LOBBY ready state', async () => {
+  const c1 = new CloudSyncService();
+  const c2 = new CloudSyncService();
+  assert.notEqual(c1.getCoopPlayerId(), c2.getCoopPlayerId());
+
+  const mgr = new CoopManager(c1);
+  const sim = new GameSimulation();
+  const created = await mgr.createRoom(sim.state, 'HostTest');
+  assert.equal(created.ok, true);
+  assert.equal(mgr.status, 'LOBBY');
+  assert.equal(mgr.isLobby(), true);
+  assert.equal(mgr.ready, true);
+
+  await mgr.startMatch(sim.state);
+  assert.equal(mgr.status, 'PLAYING');
+  assert.equal(mgr.isLobby(), false);
+  await mgr.leaveRoom();
+});

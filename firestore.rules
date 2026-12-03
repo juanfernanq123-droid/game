@@ -206,7 +206,8 @@ service cloud.firestore {
       return data.keys().hasAll([
                'roomCode', 'hostId', 'hostName', 'status',
                'waveNumber', 'waveRemainingToSpawn', 'bossesDefeatedCount',
-               'lastClearedBossWave', 'worldTick', 'collectedElements',
+               'lastClearedBossWave', 'enemiesDefeated', 'score',
+               'worldTick', 'collectedElements',
                'unlockedBossHeroes', 'bannerAnnouncement',
                'enemiesJson', 'projectilesJson', 'pickupsJson', 'explosionsJson',
                'createdAt', 'updatedAt'
@@ -214,7 +215,8 @@ service cloud.firestore {
              data.keys().hasOnly([
                'roomCode', 'hostId', 'hostName', 'status',
                'waveNumber', 'waveRemainingToSpawn', 'bossesDefeatedCount',
-               'lastClearedBossWave', 'worldTick', 'collectedElements',
+               'lastClearedBossWave', 'enemiesDefeated', 'score',
+               'worldTick', 'collectedElements',
                'unlockedBossHeroes', 'bannerAnnouncement',
                'enemiesJson', 'projectilesJson', 'pickupsJson', 'explosionsJson',
                'createdAt', 'updatedAt'
@@ -227,6 +229,8 @@ service cloud.firestore {
              data.waveRemainingToSpawn is int && data.waveRemainingToSpawn >= 0 && data.waveRemainingToSpawn <= 500 &&
              data.bossesDefeatedCount is int && data.bossesDefeatedCount >= 0 && data.bossesDefeatedCount <= 1000 &&
              data.lastClearedBossWave is int && data.lastClearedBossWave >= 0 && data.lastClearedBossWave <= 10000 &&
+             data.enemiesDefeated is int && data.enemiesDefeated >= 0 && data.enemiesDefeated <= 1000000 &&
+             data.score is int && data.score >= 0 && data.score <= 100000000 &&
              data.worldTick is int && data.worldTick >= 0 &&
              data.collectedElements is list && data.collectedElements.size() <= 118 &&
              data.unlockedBossHeroes is list && data.unlockedBossHeroes.size() <= 10 &&
@@ -244,14 +248,14 @@ service cloud.firestore {
                'userId', 'playerName', 'hero', 'heroStyle',
                'x', 'y', 'vx', 'vy', 'aimAngleRad', 'facingRight',
                'hp', 'maxHp', 'shield', 'heroShieldActive', 'heroShieldHp', 'heroShieldMaxHp',
-               'muzzleFlashMs', 'walkAnimPhase', 'kills', 'alive',
+               'muzzleFlashMs', 'walkAnimPhase', 'kills', 'alive', 'ready',
                'pendingShotsJson', 'claimPickupIdsJson', 'updatedAt'
              ]) &&
              data.keys().hasOnly([
                'userId', 'playerName', 'hero', 'heroStyle',
                'x', 'y', 'vx', 'vy', 'aimAngleRad', 'facingRight',
                'hp', 'maxHp', 'shield', 'heroShieldActive', 'heroShieldHp', 'heroShieldMaxHp',
-               'muzzleFlashMs', 'walkAnimPhase', 'kills', 'alive',
+               'muzzleFlashMs', 'walkAnimPhase', 'kills', 'alive', 'ready',
                'pendingShotsJson', 'claimPickupIdsJson', 'updatedAt'
              ]) &&
              data.userId is string && data.userId == playerId &&
@@ -274,6 +278,7 @@ service cloud.firestore {
              data.walkAnimPhase is number &&
              data.kills is int && data.kills >= 0 && data.kills <= 1000000 &&
              data.alive is bool &&
+             data.ready is bool &&
              data.pendingShotsJson is string && data.pendingShotsJson.size() <= 32000 &&
              data.claimPickupIdsJson is string && data.claimPickupIdsJson.size() <= 8000 &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;

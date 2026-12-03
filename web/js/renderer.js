@@ -204,6 +204,7 @@ export function renderWorld(ctx, viewW, viewH, state, nowMs, settings = {}, uiOp
   ctx.restore();
 
   drawLabWaypoints(ctx, state, camX, camY, viewW, viewH, cameraZoom);
+  drawTeammateWaypoints(ctx, state, camX, camY, viewW, viewH, cameraZoom);
 
   if (
     settings.controlMode === 'PC' &&
@@ -428,101 +429,236 @@ function drawJungleDecorItem(ctx, dec, pulse) {
 
 function drawLaboratoryBuilding(ctx, lab, isNear, pulse, nowMs) {
   const accent = lab.accentColor;
-  const left = lab.x - lab.width / 2;
-  const top = lab.y - lab.height / 2;
+  const w = lab.width;
+  const h = lab.height;
+  const left = Math.round(lab.x - w / 2);
+  const top = Math.round(lab.y - h / 2);
+  const cx = Math.round(lab.x);
+  const cy = Math.round(lab.y);
 
-  // Proximity aura ring
+  // 1. Blended sandy dirt & moss courtyard pad (integrates organically into the grassy meadow)
   ctx.save();
-  ctx.globalAlpha = isNear ? 0.25 + 0.18 * pulse : 0.10;
+  ctx.fillStyle = '#B8AB6C';
+  ctx.fillRect(left - 24, top - 14, w + 48, h + 38);
+  ctx.fillStyle = '#C9BC7C';
+  ctx.fillRect(left - 18, top - 8, w + 36, h + 26);
+
+  // Meadow moss & wild grass tufts overlapping the pad edges
+  const mossOffsets = [
+    [-26, -16], [w + 10, -16], [-26, h + 10], [w + 12, h + 10],
+    [w * 0.22, -16], [w * 0.72, h + 16], [-24, h * 0.45], [w + 14, h * 0.52],
+  ];
+  for (const [mx, my] of mossOffsets) {
+    ctx.fillStyle = '#4EB332';
+    ctx.fillRect(left + mx, top + my, 14, 10);
+    ctx.fillStyle = '#73CC49';
+    ctx.fillRect(left + mx + 2, top + my + 2, 8, 5);
+  }
+
+  // Flagstone path stepping up to the outpost entrance
+  for (let i = 0; i < 3; i++) {
+    const sy = top + h + 4 + i * 10;
+    ctx.fillStyle = '#798174';
+    ctx.fillRect(cx - 18 + (i % 2) * 3, sy, 32, 7);
+    ctx.fillStyle = '#9EA79A';
+    ctx.fillRect(cx - 16 + (i % 2) * 3, sy + 1, 28, 4);
+  }
+
+  // Subtle dashed interaction ring (brightens cleanly when player approaches)
+  ctx.globalAlpha = isNear ? 0.22 + 0.16 * pulse : 0.06;
   ctx.fillStyle = accent;
-  drawCircle(ctx, lab.x, lab.y, 150);
+  drawCircle(ctx, cx, cy, 148);
   ctx.fill();
-  ctx.globalAlpha = isNear ? 0.92 : 0.35;
+  ctx.setLineDash([8, 8]);
+  ctx.globalAlpha = isNear ? 0.92 : 0.26;
   ctx.strokeStyle = accent;
-  ctx.lineWidth = isNear ? 4 : 2;
-  drawCircle(ctx, lab.x, lab.y, 150);
+  ctx.lineWidth = isNear ? 3.5 : 1.8;
+  drawCircle(ctx, cx, cy, 148);
   ctx.stroke();
+  ctx.setLineDash([]);
   ctx.restore();
 
-  // Concrete pad shadow & base
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
-  drawRoundedRect(ctx, left - 6, top - 2, lab.width + 12, lab.height + 14, 18);
-  ctx.fill();
+  // 2. Ground drop shadow under building
+  ctx.fillStyle = 'rgba(18, 28, 16, 0.40)';
+  ctx.fillRect(left + 4, top + 10, w, h);
 
-  ctx.fillStyle = '#121D18';
-  drawRoundedRect(ctx, left, top, lab.width, lab.height, 16);
-  ctx.fill();
-  ctx.strokeStyle = accent;
-  ctx.lineWidth = isNear ? 4.5 : 2.8;
-  drawRoundedRect(ctx, left, top, lab.width, lab.height, 16);
-  ctx.stroke();
+  // 3. Stone-brick & timber walls (lower half of outpost)
+  const wallTop = top + Math.round(h * 0.44);
+  const wallH = Math.round(h * 0.56);
+  ctx.fillStyle = '#6E7668';
+  ctx.fillRect(left, wallTop, w, wallH);
+  // Individual pixel stone-brick pattern
+  ctx.fillStyle = '#899284';
+  for (let row = 0; row < 3; row++) {
+    const ry = wallTop + 4 + row * 18;
+    const shift = (row % 2) * 14;
+    for (let bx = left + 8 + shift; bx < left + w - 22; bx += 28) {
+      ctx.fillRect(bx, ry, 20, 12);
+    }
+  }
+  // Timber corner & mid-beam posts
+  ctx.fillStyle = '#7A4B2A';
+  ctx.fillRect(left, wallTop, 9, wallH);
+  ctx.fillRect(left + w - 9, wallTop, 9, wallH);
+  ctx.fillRect(left + 6, wallTop, w - 12, 6);
+  // Crisp pixel outline around walls
+  ctx.strokeStyle = '#20261F';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(left, wallTop, w, wallH);
 
-  // Roof deck & solar vents
-  ctx.fillStyle = '#1F3029';
-  drawRoundedRect(ctx, left + 12, top + 12, lab.width - 24, lab.height - 38, 10);
-  ctx.fill();
-
-  // Glowing reactor dome & rotating scanner dish
-  const rot = nowMs * 0.002;
+  // 4. Timber porch & warm doorway + illuminated windows
+  ctx.fillStyle = '#261911';
+  ctx.fillRect(cx - 17, top + h - 34, 34, 34);
+  ctx.strokeStyle = '#8C5B38';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(cx - 17, top + h - 34, 34, 34);
+  // Glowing chemical lab interior visible through doorway & arched windows
   ctx.save();
-  ctx.globalAlpha = 0.35 + 0.45 * pulse;
   ctx.fillStyle = accent;
-  drawCircle(ctx, lab.x, lab.y - 10, 26);
-  ctx.fill();
+  ctx.globalAlpha = 0.35 + 0.25 * pulse;
+  ctx.fillRect(cx - 12, top + h - 29, 24, 28);
+  // Side windows with warm amber/chemical glass
+  for (const wx of [left + 20, left + w - 40]) {
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = '#241B14';
+    ctx.fillRect(wx - 2, wallTop + 14, 24, 20);
+    ctx.fillStyle = '#FFE082';
+    ctx.globalAlpha = 0.72 + 0.2 * pulse;
+    ctx.fillRect(wx + 1, wallTop + 17, 18, 14);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = '#7A4B2A';
+    ctx.fillRect(wx + 9, wallTop + 17, 2, 14);
+  }
   ctx.restore();
 
-  ctx.fillStyle = '#0D1512';
-  drawCircle(ctx, lab.x, lab.y - 10, 20);
+  // Warm swinging porch lantern left of the door
+  const lanternX = cx - 27;
+  const lanternY = top + h - 22;
+  ctx.fillStyle = 'rgba(255, 193, 7, 0.28)';
+  drawCircle(ctx, lanternX, lanternY, 13 + pulse * 3);
   ctx.fill();
-  ctx.strokeStyle = accent;
+  ctx.fillStyle = '#FFB300';
+  ctx.fillRect(lanternX - 3, lanternY - 4, 6, 7);
+
+  // 5. Pitched field-shingle gable roof (warm wood + slate green + accent awning strip)
+  const roofH = Math.round(h * 0.56);
+  ctx.fillStyle = '#4B5B4A';
+  ctx.beginPath();
+  ctx.moveTo(left - 10, wallTop + 6);
+  ctx.lineTo(cx, top - 12);
+  ctx.lineTo(left + w + 10, wallTop + 6);
+  ctx.closePath();
+  ctx.fill();
+
+  // Lighter left-sunlit roof facet for 16-bit depth
+  ctx.fillStyle = '#5F715D';
+  ctx.beginPath();
+  ctx.moveTo(left - 8, wallTop + 5);
+  ctx.lineTo(cx, top - 10);
+  ctx.lineTo(cx, wallTop + 5);
+  ctx.closePath();
+  ctx.fill();
+
+  // Horizontal shingle ribs & wooden eaves beam
+  ctx.strokeStyle = '#2B352A';
   ctx.lineWidth = 2.5;
-  drawCircle(ctx, lab.x, lab.y - 10, 20);
+  ctx.beginPath();
+  ctx.moveTo(left - 10, wallTop + 6);
+  ctx.lineTo(cx, top - 12);
+  ctx.lineTo(left + w + 10, wallTop + 6);
+  ctx.closePath();
   ctx.stroke();
 
-  // Lab Emblem Icon inside Dome
+  // Lab-colored awning trim along the roof eaves
+  ctx.fillStyle = accent;
+  ctx.fillRect(left - 4, wallTop - 2, w + 8, 6);
+  ctx.fillStyle = '#7A4B2A';
+  ctx.fillRect(left - 6, wallTop + 4, w + 12, 4);
+
+  // 6. Alchemical Skylight Dome & Lab Emblem on Roof Center
+  const domeY = top + Math.round(roofH * 0.42);
+  ctx.save();
+  ctx.globalAlpha = 0.28 + 0.34 * pulse;
+  ctx.fillStyle = accent;
+  drawCircle(ctx, cx, domeY, 24);
+  ctx.fill();
+  ctx.restore();
+
+  ctx.fillStyle = '#1E2A22';
+  drawCircle(ctx, cx, domeY, 18);
+  ctx.fill();
+  ctx.strokeStyle = '#9C6D3E';
+  ctx.lineWidth = 3;
+  drawCircle(ctx, cx, domeY, 18);
+  ctx.stroke();
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 1.8;
+  drawCircle(ctx, cx, domeY, 15);
+  ctx.stroke();
+
   ctx.fillStyle = '#FFFFFF';
-  ctx.font = 'bold 19px system-ui, sans-serif';
+  ctx.font = 'bold 17px system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(lab.icon || '⚗', lab.x, lab.y - 9);
+  ctx.fillText(lab.icon || '⚗', cx, domeY + 1);
 
-  // Small rotating radar dish on top-right roof corner
-  const dishX = left + lab.width - 24;
-  const dishY = top + 24;
-  ctx.strokeStyle = accent;
+  // 7. Side camp barrels & supply crate (ties right into meadow camp aesthetic)
+  // Crate on right
+  ctx.fillStyle = '#9C6D3E';
+  ctx.fillRect(left + w + 5, top + h - 22, 16, 16);
+  ctx.strokeStyle = '#2B1D11';
   ctx.lineWidth = 2;
+  ctx.strokeRect(left + w + 5, top + h - 22, 16, 16);
   ctx.beginPath();
-  ctx.moveTo(dishX, dishY);
-  ctx.lineTo(dishX + Math.cos(rot) * 10, dishY + Math.sin(rot) * 10);
+  ctx.moveTo(left + w + 5, top + h - 22);
+  ctx.lineTo(left + w + 21, top + h - 6);
   ctx.stroke();
-  drawCircle(ctx, dishX, dishY, 5);
-  ctx.stroke();
-
-  // Illuminated entry airlock door
-  ctx.fillStyle = accent;
-  ctx.globalAlpha = 0.85;
-  drawRoundedRect(ctx, lab.x - 28, lab.y + lab.height / 2 - 15, 56, 15, 4);
+  // Barrels on left
+  ctx.fillStyle = '#8B5A2B';
+  drawCircle(ctx, left - 11, top + h - 14, 7);
   ctx.fill();
-  ctx.globalAlpha = 1;
+  ctx.strokeStyle = '#2B1D11';
+  ctx.stroke();
+  drawCircle(ctx, left - 11, top + h - 30, 6.5);
+  ctx.fill();
+  ctx.stroke();
 
-  // Code header tag
-  ctx.font = 'bold 13px ui-monospace, SFMono-Regular, Menlo, monospace';
+  // 8. Fluttering Field Flag on roof peak
+  const wave = Math.sin(nowMs * 0.008) * 3;
+  const poleX = left + w - 18;
+  const poleY = top + 10;
+  ctx.strokeStyle = '#5D4037';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(poleX, poleY + 14);
+  ctx.lineTo(poleX, poleY - 18);
+  ctx.stroke();
+  ctx.fillStyle = accent;
+  ctx.beginPath();
+  ctx.moveTo(poleX, poleY - 17);
+  ctx.lineTo(poleX + 18, poleY - 12 + wave);
+  ctx.lineTo(poleX, poleY - 6);
+  ctx.closePath();
+  ctx.fill();
+
+  // 9. Wooden hanging signboard above peak
+  ctx.font = 'bold 12px ui-monospace, SFMono-Regular, Menlo, monospace';
   const metrics = ctx.measureText(lab.code);
   const tagW = metrics.width + 22;
-  const tagH = 26;
-  const tagLeft = lab.x - tagW / 2;
-  const tagTop = top - tagH - 10;
+  const tagH = 24;
+  const tagLeft = cx - tagW / 2;
+  const tagTop = top - tagH - 18;
 
-  ctx.fillStyle = 'rgba(13, 20, 16, 0.95)';
-  drawRoundedRect(ctx, tagLeft, tagTop, tagW, tagH, 8);
+  ctx.fillStyle = '#4A311E';
+  drawRoundedRect(ctx, tagLeft, tagTop, tagW, tagH, 6);
   ctx.fill();
   ctx.strokeStyle = accent;
-  ctx.lineWidth = 2;
-  drawRoundedRect(ctx, tagLeft, tagTop, tagW, tagH, 8);
+  ctx.lineWidth = 2.2;
+  drawRoundedRect(ctx, tagLeft, tagTop, tagW, tagH, 6);
   ctx.stroke();
 
-  ctx.fillStyle = '#FFFFFF';
-  ctx.fillText(lab.code, lab.x, tagTop + tagH / 2 + 1);
+  ctx.fillStyle = '#FFF8E1';
+  ctx.fillText(lab.code, cx, tagTop + tagH / 2 + 1);
 
   if (isNear) {
     const pText = '[E] ENTRAR';
@@ -530,12 +666,12 @@ function drawLaboratoryBuilding(ctx, lab, isNear, pulse, nowMs) {
     const pm = ctx.measureText(pText);
     const pw = pm.width + 20;
     const ph = 24;
-    const pt = lab.y + lab.height / 2 + 12;
+    const pt = top + h + 16;
     ctx.fillStyle = accent;
-    drawRoundedRect(ctx, lab.x - pw / 2, pt, pw, ph, 8);
+    drawRoundedRect(ctx, cx - pw / 2, pt, pw, ph, 8);
     ctx.fill();
     ctx.fillStyle = '#0E1310';
-    ctx.fillText(pText, lab.x, pt + ph / 2 + 1);
+    ctx.fillText(pText, cx, pt + ph / 2 + 1);
   }
 }
 
@@ -1429,6 +1565,56 @@ function drawLabWaypoints(ctx, state, camX, camY, viewW, viewH, cameraZoom = 1) 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(text, lx, ly);
+  }
+}
+
+function drawTeammateWaypoints(ctx, state, camX, camY, viewW, viewH, cameraZoom = 1) {
+  if (viewW < 160 || viewH < 120 || !Array.isArray(state.coopRemotePlayers) || !state.coopRemotePlayers.length) return;
+  const centerX = viewW / 2;
+  const centerY = viewH / 2;
+  const ringRx = Math.max(95, viewW * 0.40);
+  const ringRy = Math.max(65, viewH * 0.34);
+
+  for (const rp of state.coopRemotePlayers) {
+    const rx = rp.displayX ?? rp.x ?? 0;
+    const ry = rp.displayY ?? rp.y ?? 0;
+    const sx = (rx - camX) * cameraZoom;
+    const sy = (ry - camY) * cameraZoom;
+    if (sx >= 32 && sx <= viewW - 32 && sy >= 32 && sy <= viewH - 32) continue;
+
+    const isDowned = !rp.alive || (rp.hp || 0) <= 0;
+    const color = isDowned ? '#FF8A80' : '#00E5FF';
+    const angle = Math.atan2(ry - state.player.y, rx - state.player.x);
+    const wx = centerX + Math.cos(angle) * ringRx;
+    const wy = centerY + Math.sin(angle) * ringRy;
+
+    ctx.save();
+    ctx.fillStyle = color;
+    ctx.strokeStyle = '#0E1310';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(wx + Math.cos(angle) * 16, wy + Math.sin(angle) * 16);
+    ctx.lineTo(wx + Math.cos(angle + 2.35) * 11, wy + Math.sin(angle + 2.35) * 11);
+    ctx.lineTo(wx + Math.cos(angle - 2.35) * 11, wy + Math.sin(angle - 2.35) * 11);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    const distM = Math.floor(Math.hypot(rx - state.player.x, ry - state.player.y) / 10);
+    const shortName = String(rp.playerName || 'Aliado').slice(0, 12);
+    const label = `${shortName} ${distM}m`;
+    ctx.font = 'bold 11px ui-monospace, SFMono-Regular, Menlo, monospace';
+    const w = ctx.measureText(label).width + 10;
+    const lx = clamp(wx, 10 + w / 2, viewW - w / 2 - 10);
+    const ly = clamp(wy + 20, 16, viewH - 14);
+    ctx.fillStyle = 'rgba(14, 19, 16, 0.85)';
+    drawRoundedRect(ctx, lx - w / 2, ly - 9, w, 18, 5);
+    ctx.fill();
+    ctx.fillStyle = color;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, lx, ly);
+    ctx.restore();
   }
 }
 

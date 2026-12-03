@@ -8,6 +8,7 @@ const LOCAL_SETTINGS_KEY = 'metalchem_settings_v1';
 const LOCAL_PROGRESS_KEY = 'metalchem_progress_v1';
 const LOCAL_RANKING_KEY = 'metalchem_ranking_v1';
 const LOCAL_UID_KEY = 'metalchem_local_uid_v1';
+const COOP_TAB_UID_KEY = 'metalchem_coop_tab_uid_v1';
 
 function sanitizeName(raw, fallback = 'Soldado Anónimo') {
   const cleaned = String(raw ?? '').trim().slice(0, 40);
@@ -25,6 +26,23 @@ function getOrCreateLocalUid() {
   } catch {
     return 'local_player';
   }
+}
+
+function getOrCreateTabCoopUid() {
+  const randomSuffix = () => 'tab_' + Math.random().toString(36).slice(2, 10);
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      let uid = sessionStorage.getItem(COOP_TAB_UID_KEY);
+      if (!uid) {
+        uid = randomSuffix();
+        sessionStorage.setItem(COOP_TAB_UID_KEY, uid);
+      }
+      return uid;
+    }
+  } catch {
+    // Ignore storage restriction
+  }
+  return randomSuffix();
 }
 
 export function loadLocalSettings() {
@@ -50,6 +68,7 @@ export class CloudSyncService {
     this.mode = isFirebaseWebConfigured() ? 'firebase' : 'local';
     this.currentUser = null;
     this.localUid = getOrCreateLocalUid();
+    this.tabUid = getOrCreateTabCoopUid();
     this.records = [];
     this.recordsError = null;
     this.recordsLoading = true;
@@ -74,6 +93,10 @@ export class CloudSyncService {
 
   getActiveUserId() {
     return this.currentUser?.uid || this.localUid;
+  }
+
+  getCoopPlayerId() {
+    return this.currentUser?.uid || this.tabUid;
   }
 
   getActiveUserLabel() {

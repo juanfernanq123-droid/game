@@ -95,7 +95,12 @@ async function bootstrap() {
 
   coop = new CoopManager(cloud, {
     onWorldSnapshot: (snapshot) => {
+      const wasLobby = sim.state.coopRoomStatus === 'LOBBY';
       sim.applyCoopWorldSnapshot(snapshot);
+      if (wasLobby && snapshot?.status === 'PLAYING' && sim.state.showCoopModal) {
+        sim.toggleCoopModal(false);
+        syncAllDom();
+      }
     },
     onGuestEvents: (ev) => {
       sim.ingestCoopGuestEvents(ev);
@@ -112,7 +117,8 @@ async function bootstrap() {
     const coopInput = $('coop-name-input')?.value?.trim();
     const rankInput = $('ranking-name-input')?.value?.trim();
     const myRank = cloud.records.find((r) => r.userId === cloud.getActiveUserId())?.playerName;
-    return coopInput || rankInput || myRank || cloud.currentUser?.displayName || `Soldado ${cloud.getActiveUserId().slice(0, 5)}`;
+    const coopId = coop?.getMyId?.() || cloud.getCoopPlayerId();
+    return coopInput || rankInput || myRank || cloud.currentUser?.displayName || `Soldado ${coopId.slice(-4)}`;
   }
 
   function buildProgressPayload(st) {
@@ -153,6 +159,7 @@ async function bootstrap() {
   }
 
   function scheduleSaveProgress(st, immediate = false) {
+    if (st.coopActive) return;
     if (saveTimer) clearTimeout(saveTimer);
     if (immediate) {
       cloud.savePlayerProgress(buildProgressPayload(st));
@@ -162,8 +169,10 @@ async function bootstrap() {
   }
 
   function scheduleSyncRanking(st, immediate = false) {
+    if (st.coopActive) return;
     if (rankTimer) clearTimeout(rankTimer);
-    const run = () =>
+    const run = () => {
+      if (sim.state.coopActive) return;
       cloud.syncRealtimeGlobalRank({
         fallbackPlayerName: cloud.currentUser?.displayName || `Soldado ${cloud.getActiveUserId().slice(0, 5)}`,
         zombiesKilled: st.enemiesDefeated,
@@ -171,6 +180,7 @@ async function bootstrap() {
         score: st.score,
         elementsUnlocked: st.collectedElements.size,
       });
+    };
     if (immediate) run();
     else rankTimer = setTimeout(run, 550);
   }
@@ -406,9 +416,11 @@ async function bootstrap() {
   $('btn-retry-mission').addEventListener('click', () => {
     if (coop.isGuest()) return;
     unlockAudioOnce();
-    sim.restartMission();
     if (coop.isHost()) {
+      sim.startCoopMatch('HOST');
       coop.publishHostWorld(sim.state, true);
+    } else {
+      sim.restartMission();
     }
     syncAllDom();
   });
@@ -440,8 +452,9 @@ async function bootstrap() {
   $('btn-close-coop').addEventListener('click', () => { sim.toggleCoopModal(false); syncAllDom(); });
   $('btn-coop-play').addEventListener('click', () => {
     unlockAudioOnce();
-    if (sim.state.phase === 'BRIEFING') sim.startMission();
-    sim.toggleCoopModal(false);
+    if (coop.status === 'PLAYING') {
+      sim.toggleCoopModal(false);
+    }
     syncAllDom();
   });
 
@@ -459,16 +472,12 @@ async function bootstrap() {
 
   $('btn-coop-create').addEventListener('click', async () => {
     unlockAudioOnce();
-    setCoopFeedback('Creando sala cooperativa...', 'cyan-text');
-    if (sim.state.phase === 'BRIEFING') {
-      sim.startMission();
-    }
+    setCoopFeedback('Creando sala de espera cooperativa...', 'cyan-text');
+    sim.captureSoloSnapshot();
     const res = await coop.createRoom(sim.state, getLocalPlayerName());
     if (res.ok) {
-      sim.setCoopSession({ active: true, role: 'HOST' });
-      sim.state.bannerAnnouncement = `SALA CO-OP CREADA: ${res.roomCode}`;
-      sim.bannerClearAtMs = Date.now() + 3600;
-      setCoopFeedback(`Sala ${res.roomCode} activa. Comparte el código o enlace con tus amigos.`, 'emerald-text');
+      sim.setCoopSession({ active: true, role: 'HOST', status: 'LOBBY' });
+      setCoopFeedback(`Sala ${res.roomCode} en espera. Comparte el código y pulsa INICIAR cuando estén listos.`, 'emerald-text');
     } else {
       setCoopFeedback(res.error || 'No se pudo crear la sala.', 'crimson-text');
     }
@@ -484,16 +493,18 @@ async function bootstrap() {
       setCoopFeedback('Ingresa un código válido de sala (ej: CHEM42).', 'crimson-text');
       return;
     }
-    setCoopFeedback(`Conectando a la sala ${code}...`, 'cyan-text');
-    if (sim.state.phase === 'BRIEFING') {
-      sim.startMission();
-    }
-    sim.setCoopSession({ active: true, role: 'GUEST' });
+    setCoopFeedback(`Buscando sala ${code}...`, 'cyan-text');
+    sim.captureSoloSnapshot();
     const res = await coop.joinRoom(code, sim.state, getLocalPlayerName());
     if (res.ok) {
-      sim.state.bannerAnnouncement = `UNIDO A SALA CO-OP ${res.roomCode}`;
-      sim.bannerClearAtMs = Date.now() + 3200;
-      setCoopFeedback(`Conectado a la sala ${res.roomCode}.`, 'emerald-text');
+      const roomStatus = res.status || coop.status || 'LOBBY';
+      sim.setCoopSession({ active: true, role: 'GUEST', status: roomStatus });
+      if (roomStatus === 'PLAYING') {
+        sim.startCoopMatch('GUEST');
+        setCoopFeedback(`Conectado a partida en curso (${res.roomCode}).`, 'emerald-text');
+      } else {
+        setCoopFeedback(`Conectado a la sala ${res.roomCode}. Esperando a que el anfitrión inicie la partida.`, 'emerald-text');
+      }
     } else {
       sim.setCoopSession({ active: false, role: null });
       setCoopFeedback(res.error || 'No se pudo entrar a la sala.', 'crimson-text');
@@ -501,10 +512,28 @@ async function bootstrap() {
     syncAllDom();
   });
 
+  $('btn-coop-start-match').addEventListener('click', async () => {
+    if (!coop.isHost()) return;
+    unlockAudioOnce();
+    sim.startCoopMatch('HOST');
+    await coop.startMatch(sim.state);
+    sim.toggleCoopModal(false);
+    setCoopFeedback('', 'cyan-text');
+    syncAllDom();
+  });
+
+  $('btn-coop-ready').addEventListener('click', async () => {
+    if (!coop.isGuest()) return;
+    unlockAudioOnce();
+    coop.setReady(!coop.ready);
+    await coop.publishLocalPlayer(sim.state, getLocalPlayerName(), true);
+    syncAllDom();
+  });
+
   $('btn-coop-leave').addEventListener('click', async () => {
     await coop.leaveRoom();
     sim.setCoopSession({ active: false, role: null });
-    setCoopFeedback('Saliste de la sala cooperativa.', 'amber-text');
+    setCoopFeedback('Saliste de la sala cooperativa. Tu mundo individual fue restaurado.', 'amber-text');
     syncAllDom();
   });
 
@@ -818,12 +847,18 @@ async function bootstrap() {
     const st = sim.state;
     const uid = cloud.getActiveUserId();
     const myEntry = cloud.records.find((r) => r.userId === uid);
+    $('ranking-coop-notice').classList.toggle('hidden', !st.coopActive);
     const input = $('ranking-name-input');
     if (document.activeElement !== input && myEntry?.playerName && !input.value) {
       input.value = myEntry.playerName;
     }
-    $('ranking-my-kills').textContent = `${st.enemiesDefeated} zombies`;
-    $('ranking-my-meta').textContent = `Oleada ${st.waveNumber} • ${st.score} pts • ${st.collectedElements.size}/118 elem`;
+    if (st.coopActive) {
+      $('ranking-my-kills').textContent = `${myEntry?.zombiesKilled ?? 0} zombies (Solo)`;
+      $('ranking-my-meta').textContent = `Co-op pausado para ranking • Bajas actuales en sala: ${st.enemiesDefeated}`;
+    } else {
+      $('ranking-my-kills').textContent = `${st.enemiesDefeated} zombies`;
+      $('ranking-my-meta').textContent = `Oleada ${st.waveNumber} • ${st.score} pts • ${st.collectedElements.size}/118 elem`;
+    }
     $('ranking-list-title').textContent = `TOP GLOBAL EN TIEMPO REAL (${cloud.records.length})`;
 
     const listEl = $('ranking-list-scroll');
@@ -1148,6 +1183,7 @@ async function bootstrap() {
       }
       $('btn-start-mission').textContent = st.hasSavedProgress ? `▶ CONTINUAR (OL.${st.waveNumber})` : '▶ ¡INICIAR!';
       $('btn-new-mission').classList.toggle('hidden', !st.hasSavedProgress);
+      $('btn-briefing-coop').textContent = coop.active ? `👥 SALA ${coop.roomCode}` : '👥 CO-OP';
     }
 
     // Game Over Modal
@@ -1198,17 +1234,51 @@ async function bootstrap() {
 
   function syncCoopModal() {
     $('coop-transport-badge').textContent = coop.getActiveTransportLabel();
+    const phaseBadge = $('coop-room-phase-badge');
+    const inLobby = coop.active && coop.status === 'LOBBY';
+    const inCombat = coop.active && coop.status === 'PLAYING';
+    phaseBadge.textContent = !coop.active
+      ? 'DESCONECTADO'
+      : inLobby
+        ? 'SALA DE ESPERA'
+        : coop.status === 'GAME_OVER'
+          ? 'DERROTA'
+          : 'EN COMBATE';
+    phaseBadge.style.background = inCombat ? '#00E676' : inLobby ? '#FFB300' : '';
+    phaseBadge.style.color = coop.active ? '#0E1310' : '';
+
     $('coop-lobby-controls').classList.toggle('hidden', coop.active);
     $('coop-active-room-card').classList.toggle('hidden', !coop.active);
 
     if (coop.active) {
-      $('coop-room-status-box').textContent = coop.isHost()
-        ? 'Eres el Anfitrión: tu mundo simula las hordas, jefes y cápsulas compartidas en tiempo real.'
-        : 'Conectado como Invitado: combates en tiempo real en el mapa del anfitrión.';
+      $('coop-room-status-box').textContent = inLobby
+        ? (coop.isHost()
+            ? 'Sala de espera: nadie muere ni recibe daño aún. Pulsa INICIAR PARTIDA cuando tus compañeros hayan entrado.'
+            : 'Sala de espera: el mundo comenzará desde cero (Oleada 1) en cuanto el anfitrión pulse Iniciar.')
+        : 'Partida Co-op activa (mundo independiente): las bajas cuentan para todo el equipo y el ranking global está pausado.';
       $('coop-room-code-display').textContent = coop.roomCode || '------';
       const roleBadge = $('coop-role-badge');
       roleBadge.textContent = coop.isHost() ? 'ANFITRIÓN' : 'INVITADO';
       roleBadge.style.background = coop.isHost() ? '#FFB300' : '#00E5FF';
+
+      const waitingHint = $('coop-waiting-hint');
+      waitingHint.classList.toggle('hidden', !inLobby);
+      if (inLobby) {
+        waitingHint.textContent = coop.isHost()
+          ? '⏳ En espera: cuando veas a tus compañeros abajo, pulsa "⚡ INICIAR PARTIDA CO-OP".'
+          : '⏳ En sala de espera: no recibirás daño hasta que el anfitrión inicie la partida.';
+      }
+
+      const startBtn = $('btn-coop-start-match');
+      const readyBtn = $('btn-coop-ready');
+      const playBtn = $('btn-coop-play');
+      startBtn.classList.toggle('hidden', !(coop.isHost() && inLobby));
+      readyBtn.classList.toggle('hidden', !(coop.isGuest() && inLobby));
+      playBtn.classList.toggle('hidden', !inCombat);
+      if (coop.isGuest() && inLobby) {
+        readyBtn.textContent = coop.ready ? '✓ LISTO (TOCA PARA CAMBIAR)' : '⏳ MARCARME LISTO';
+        readyBtn.className = coop.ready ? 'btn-emerald grow' : 'btn-outline cyan grow';
+      }
 
       const myId = coop.getMyId();
       const players = coop.getAllPlayers();
@@ -1216,23 +1286,28 @@ async function bootstrap() {
         const isMe = pl.userId === myId;
         const isHostPl = pl.userId === coop.hostId;
         const heroDef = PLAYABLE_HEROES[pl.hero] || PLAYABLE_HEROES.COMMANDO;
-        const statusStr = pl.alive ? `${pl.hp}/${pl.maxHp} HP` : '💀 CAÍDO';
+        const statusStr = inLobby
+          ? (isHostPl || pl.ready ? '✓ LISTO' : '⏳ ESPERANDO')
+          : (pl.alive ? `${pl.hp}/${pl.maxHp} HP` : '💀 CAÍDO');
+        const statusCls = inLobby
+          ? (isHostPl || pl.ready ? 'emerald-text' : 'amber-text')
+          : (pl.alive ? 'cyan-text' : 'crimson-text');
         return `
           <div class="rank-item ${isMe ? 'me' : ''}">
             <div>
               <strong>${String(pl.playerName || 'Soldado').replaceAll('<', '&lt;')}</strong>
               ${isHostPl ? '<span class="rarity-badge" style="background:#FFB300">HOST</span>' : ''}
               ${isMe ? '<span class="rarity-badge" style="background:#00E676">TÚ</span>' : ''}
-              <div class="small-label muted-label">${heroDef.displayName} • ${pl.kills || 0} bajas</div>
+              <div class="small-label muted-label">${heroDef.displayName} • ${pl.kills || 0} bajas equipo</div>
             </div>
-            <strong class="${pl.alive ? 'cyan-text' : 'crimson-text'} small-label">${statusStr}</strong>
+            <strong class="${statusCls} small-label">${statusStr}</strong>
           </div>
         `;
       }).join('');
     } else {
       $('coop-room-status-box').textContent = cloud.mode === 'firebase' && !cloud.currentUser
-        ? 'Inicia sesión con Google en Ajustes/Inicio para jugar en salas globales entre dispositivos, o prueba aquí entre pestañas locales.'
-        : 'Crea una sala y comparte el código o enlace para combatir juntos en el mismo mapa en tiempo real.';
+        ? 'Inicia sesión con Google en Ajustes/Inicio para jugar en salas globales entre dispositivos distintos, o crea una sala local para probar entre pestañas.'
+        : 'Crea una sala en modo espera y comparte el código para empezar juntos un mundo nuevo desde Oleada 1.';
     }
     if (coop.error) {
       const errEl = $('coop-error-msg');
@@ -1315,7 +1390,7 @@ async function bootstrap() {
 
     if (coop.active) {
       coop.publishLocalPlayer(sim.state, getLocalPlayerName());
-      if (coop.isHost()) {
+      if (coop.isHost() && coop.status !== 'LOBBY') {
         coop.publishHostWorld(sim.state);
       }
     }

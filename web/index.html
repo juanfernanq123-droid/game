@@ -346,6 +346,9 @@
             <h2 class="emerald-text">🏆 RANKING GLOBAL EN VIVO</h2>
             <button type="button" id="btn-close-ranking" class="btn-icon">✕</button>
           </div>
+          <div id="ranking-coop-notice" class="lab-card warn-card hidden">
+            👥 Estás en una sala Co-op: el ranking global no registra muertes ni puntaje en multijugador. Juega en solitario para subir en el ranking.
+          </div>
           <div class="ranking-columns">
             <div class="ranking-profile-col">
               <div class="amber-text small-label">MI PERFIL EN EL RANKING</div>
@@ -385,16 +388,19 @@
       <div id="coop-modal" class="modal-backdrop hidden">
         <div class="modal-panel coop-panel">
           <div class="row-between">
-            <h2 class="amber-text">👥 MULTIJUGADOR CO-OP (MISMO MUNDO)</h2>
+            <h2 class="amber-text">👥 MULTIJUGADOR CO-OP (MUNDO APARTE)</h2>
             <button type="button" id="btn-close-coop" class="btn-icon">✕</button>
           </div>
           <div class="lab-card">
             <div class="row-between">
-              <span class="cyan-text small-label">TRANSPORTE EN VIVO</span>
-              <span id="coop-transport-badge" class="profile-badge">LOCAL</span>
+              <span class="cyan-text small-label">TRANSPORTE Y ESTADO</span>
+              <div class="row-gap">
+                <span id="coop-room-phase-badge" class="profile-badge">EN ESPERA</span>
+                <span id="coop-transport-badge" class="profile-badge">LOCAL</span>
+              </div>
             </div>
             <p id="coop-room-status-box" class="muted-copy">
-              Crea una sala y comparte el código o enlace para combatir juntos en el mismo mapa en tiempo real.
+              Las salas Co-op crean un mundo nuevo desde cero (Oleada 1) sin tocar tu progreso individual ni contar para el ranking.
             </p>
           </div>
 
@@ -403,7 +409,7 @@
               <span class="small-label muted-label">TU NOMBRE EN EL ESCUADRÓN</span>
               <input id="coop-name-input" class="tactical-input" type="text" maxlength="40" placeholder="Tu nombre (Ej: Soldado Alfa)" autocomplete="off" />
             </label>
-            <button type="button" id="btn-coop-create" class="btn-emerald full">⚡ CREAR SALA Y GENERAR CÓDIGO</button>
+            <button type="button" id="btn-coop-create" class="btn-emerald full">⚡ CREAR SALA (SALA DE ESPERA)</button>
             <div class="coop-join-row">
               <input id="coop-code-input" class="tactical-input coop-code-input" type="text" maxlength="12" placeholder="CÓDIGO (EJ: CHEM42)" autocomplete="off" />
               <button type="button" id="btn-coop-join" class="btn-cyan">UNIRSE</button>
@@ -421,10 +427,15 @@
                 <button type="button" id="btn-coop-copy-link" class="btn-outline cyan small">🔗 COPIAR ENLACE</button>
               </div>
             </div>
-            <div class="cyan-text small-label">ESCUADRÓN CONECTADO</div>
+            <div id="coop-waiting-hint" class="lab-card warn-card">
+              ⏳ Sala de espera: la partida aún no inicia y nadie recibe daño hasta que el anfitrión pulse Iniciar.
+            </div>
+            <div class="cyan-text small-label">ESCUADRÓN EN SALA (MUNDO CO-OP DESDE CERO)</div>
             <div id="coop-players-list" class="coop-players-list"></div>
             <div class="row-gap">
-              <button type="button" id="btn-coop-play" class="btn-emerald grow">▶ VOLVER AL COMBATE</button>
+              <button type="button" id="btn-coop-start-match" class="btn-emerald grow hidden">⚡ INICIAR PARTIDA CO-OP</button>
+              <button type="button" id="btn-coop-ready" class="btn-cyan grow hidden">✓ ESTOY LISTO</button>
+              <button type="button" id="btn-coop-play" class="btn-emerald grow hidden">▶ VOLVER AL COMBATE</button>
               <button type="button" id="btn-coop-leave" class="btn-outline crimson">SALIR DE SALA</button>
             </div>
           </div>

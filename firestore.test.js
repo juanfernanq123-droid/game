@@ -232,17 +232,19 @@ test("Co-op rooms: host owns room state, guests join and write only their own pl
 
   await assertFails(unauthDb.collection("coop_rooms").doc(roomCode).get());
 
-  // Alice creates the room as host
+  // Alice creates the room as host in LOBBY state
   await assertSucceeds(
     aliceDb.collection("coop_rooms").doc(roomCode).set({
       roomCode,
       hostId: ALICE_UID,
       hostName: "Marco",
-      status: "PLAYING",
+      status: "LOBBY",
       waveNumber: 1,
       waveRemainingToSpawn: 6,
       bossesDefeatedCount: 0,
       lastClearedBossWave: 0,
+      enemiesDefeated: 0,
+      score: 0,
       worldTick: 1,
       collectedElements: [],
       unlockedBossHeroes: [],
@@ -280,6 +282,7 @@ test("Co-op rooms: host owns room state, guests join and write only their own pl
       walkAnimPhase: 0,
       kills: 0,
       alive: true,
+      ready: true,
       pendingShotsJson: "[]",
       claimPickupIdsJson: "[]",
       updatedAt: now,
