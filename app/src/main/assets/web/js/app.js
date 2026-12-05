@@ -476,8 +476,7 @@ async function bootstrap() {
 
   $('btn-hud-settings').addEventListener('click', () => { sim.toggleSettings(true); syncAllDom(); requestAnimationFrame(updateSettingsScrollbar); });
   $('btn-briefing-settings').addEventListener('click', () => { sim.toggleSettings(true); syncAllDom(); requestAnimationFrame(updateSettingsScrollbar); });
-  $('btn-close-settings').addEventListener('click', () => { sim.toggleSettings(false); syncAllDom(); });
-  $('btn-resume-settings').addEventListener('click', () => { sim.toggleSettings(false); syncAllDom(); });
+  $('btn-close-settings').addEventListener('click', () => { sim.toggleSettings(false); audioEngine.resumeIfNeeded(); syncAllDom(); });
 
   $('btn-hud-ranking').addEventListener('click', () => { sim.toggleRegistry(true); syncAllDom(); });
   $('btn-briefing-ranking').addEventListener('click', () => { sim.toggleRegistry(true); syncAllDom(); });
@@ -857,13 +856,6 @@ async function bootstrap() {
     persistSettings();
     syncAllDom();
   });
-  document.querySelectorAll('[data-hero-style]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      sim.settings.heroStyle = btn.getAttribute('data-hero-style') || 'CLASSIC';
-      persistSettings();
-      syncAllDom();
-    });
-  });
 
   document.querySelectorAll('[data-target][data-zoom]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -946,22 +938,28 @@ async function bootstrap() {
     syncAllDom();
   }
 
+  let authFlowActive = false;
   const triggerGoogleSignIn = async () => {
     const gateErr = $('ranking-auth-error');
     if (gateErr) {
       gateErr.classList.add('hidden');
       gateErr.textContent = '';
     }
-    const res = await cloud.signInWithGoogle();
-    if (res.ok && !res.redirected) {
-      await hydrateAuthenticatedUser(res.user?.uid || cloud.getActiveUserId());
-    } else if (res.error) {
-      if (gateErr && sim.state.showRegistry) {
-        gateErr.textContent = res.error;
-        gateErr.classList.remove('hidden');
-      } else {
-        alert(res.error);
+    authFlowActive = true;
+    try {
+      const res = await cloud.signInWithGoogle();
+      if (res.ok && !res.redirected) {
+        await hydrateAuthenticatedUser(res.user?.uid || cloud.getActiveUserId());
+      } else if (res.error) {
+        if (gateErr && sim.state.showRegistry) {
+          gateErr.textContent = res.error;
+          gateErr.classList.remove('hidden');
+        } else {
+          alert(res.error);
+        }
       }
+    } finally {
+      authFlowActive = false;
     }
     syncAllDom();
   };
@@ -1039,7 +1037,6 @@ async function bootstrap() {
         s.pcAimMode,
         s.pcManualFire ? 1 : 0,
         s.pcShowHints ? 1 : 0,
-        s.heroStyle,
         s.musicEnabled ? 1 : 0,
         s.musicVolume,
         s.sfxEnabled ? 1 : 0,
@@ -1095,9 +1092,6 @@ async function bootstrap() {
       $('btn-pc-aim-mouse').classList.toggle('active', s.pcAimMode === 'MOUSE');
       $('chk-pc-manual-fire').checked = s.pcManualFire;
       $('chk-pc-hints').checked = s.pcShowHints;
-      document.querySelectorAll('[data-hero-style]').forEach((btn) => {
-        btn.classList.toggle('active', btn.getAttribute('data-hero-style') === s.heroStyle);
-      });
 
       document.querySelectorAll('[data-target][data-zoom]').forEach((btn) => {
         const target = btn.getAttribute('data-target');
@@ -1817,8 +1811,99 @@ async function bootstrap() {
     sim.toggleCoopModal(true);
   }
 
-  window.addEventListener('pagehide', () => { if (coop.active) coop.leaveRoom(); });
-  window.addEventListener('beforeunload', () => { if (coop.active) coop.leaveRoom(); });
+  const LONG_IDLE_RESET_MS = 5 * 60 * 1000;
+  let hiddenSinceMs = 0;
+
+  function handleAppEnterBackground() {
+    if (joyPointerId !== null) resetJoystick();
+    if (firePointerId !== null) resetFireButton();
+    if (mousePointerDown) {
+      mousePointerDown = false;
+      sim.setFiring(false);
+    }
+    sim.clearMovementAndFire();
+    audioEngine.suspend();
+
+    if (!sim.state.coopActive && cloud.currentUser) {
+      scheduleSaveProgress(sim.state, true);
+    }
+    if (!hiddenSinceMs) {
+      hiddenSinceMs = Date.now();
+    }
+
+    if (authFlowActive) return;
+    const st = sim.state;
+    const alreadyPausedInMenu =
+      st.showSettings ||
+      Boolean(st.activeLab) ||
+      st.showRegistry ||
+      st.showHeroSelect ||
+      st.showCoopModal ||
+      st.pendingUpgradeChoices.length > 0;
+    if (st.phase === 'PLAYING' && !alreadyPausedInMenu) {
+      sim.toggleSettings(true);
+      syncAllDom();
+      requestAnimationFrame(updateSettingsScrollbar);
+    }
+  }
+
+  async function handleAppReturnForeground() {
+    const elapsedHidden = hiddenSinceMs > 0 ? Date.now() - hiddenSinceMs : 0;
+    hiddenSinceMs = 0;
+    if (elapsedHidden >= LONG_IDLE_RESET_MS && sim.state.phase !== 'BRIEFING' && !authFlowActive) {
+      if (coop.active) {
+        await coop.leaveRoom();
+        sim.setCoopSession({ active: false, role: null });
+      }
+      sim.resetToStartScreen();
+      if (cloud.currentUser?.uid) {
+        const saved = await cloud.loadPlayerProgress();
+        if (saved) sim.applySavedProgress(saved);
+      }
+      syncAllDom();
+      return;
+    }
+    audioEngine.resumeIfNeeded();
+    syncAllDom();
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') handleAppEnterBackground();
+    else handleAppReturnForeground();
+  });
+  window.addEventListener('blur', () => {
+    if (!authFlowActive && sim.state.phase === 'PLAYING') handleAppEnterBackground();
+  });
+  window.addEventListener('focus', () => {
+    if (document.visibilityState === 'visible') handleAppReturnForeground();
+  });
+  window.addEventListener('pagehide', () => {
+    handleAppEnterBackground();
+    if (coop.active) coop.leaveRoom();
+  });
+  window.addEventListener('beforeunload', () => {
+    if (!sim.state.coopActive && cloud.currentUser) {
+      scheduleSaveProgress(sim.state, true);
+    }
+    if (coop.active) coop.leaveRoom();
+  });
+
+  window.__onAppBackgroundPause = () => handleAppEnterBackground();
+  window.__onAppForegroundResume = () => { handleAppReturnForeground(); };
+  window.__handleAndroidBack = () => {
+    const st = sim.state;
+    if (st.activeLab) sim.closeActiveLab();
+    else if (st.showCoopModal) sim.toggleCoopModal(false);
+    else if (st.showSettings) {
+      sim.toggleSettings(false);
+      audioEngine.resumeIfNeeded();
+    } else if (st.showRegistry) sim.toggleRegistry(false);
+    else if (st.showHeroSelect) sim.toggleHeroSelect(false);
+    else if (st.showFullMap) sim.toggleFullMap();
+    else return 'exit';
+    syncAllDom();
+    return 'handled';
+  };
 
   syncAllDom();
 

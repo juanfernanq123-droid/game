@@ -1968,4 +1968,50 @@ test('CloudSyncService uses Android CredentialManager WebView bridge when availa
   }
 });
 
+test('Settings toggle auto-pauses/resumes, resetToStartScreen returns to BRIEFING, and all 6 labs render optimized layouts', async () => {
+  const { LabModalController } = await import('../js/labsUi.js');
+  const sim = new GameSimulation();
+  sim.startMission();
+  sim.state.hasSavedProgress = true;
+  sim.state.collectedElements = new Set(['H', 'O', 'C', 'Na', 'Cl', 'Fe']);
+  assert.equal(sim.isPaused(), false);
 
+  // Opening Settings auto-pauses; closing Settings auto-resumes without a resume button
+  sim.toggleSettings(true);
+  assert.equal(sim.state.showSettings, true);
+  assert.equal(sim.isPaused(), true);
+  sim.toggleSettings(false);
+  assert.equal(sim.state.showSettings, false);
+  assert.equal(sim.isPaused(), false);
+
+  // Long inactivity resets to start screen while preserving cloud-save availability
+  sim.resetToStartScreen();
+  assert.equal(sim.state.phase, 'BRIEFING');
+  assert.equal(sim.state.hasSavedProgress, true);
+
+  sim.state.collectedElements = new Set(['H', 'O', 'C', 'Na', 'Cl', 'Fe']);
+
+  // Verify all 6 labs render cleanly with split/grid classes
+  const fakeContainer = {
+    innerHTML: '',
+    querySelector: () => null,
+    querySelectorAll: () => [],
+  };
+  const labsCtrl = new LabModalController(fakeContainer, {
+    onRewardWeapon: () => {},
+    onClose: () => {},
+  });
+
+  labsCtrl.render('PERIODIC_TABLE', sim.state);
+  assert.ok(fakeContainer.innerHTML.includes('lab-split-alpha'));
+  labsCtrl.render('BALANCER', sim.state);
+  assert.ok(fakeContainer.innerHTML.includes('lab-split-two'));
+  labsCtrl.render('REACTIONS_MOLAR', sim.state);
+  assert.ok(fakeContainer.innerHTML.includes('lab-split-two'));
+  labsCtrl.render('CHEM_CHALLENGE', sim.state);
+  assert.ok(fakeContainer.innerHTML.includes('lab-delta-compact'));
+  labsCtrl.render('ELEMENT_VAULT', sim.state);
+  assert.ok(fakeContainer.innerHTML.includes('vault-grid'));
+  labsCtrl.render('NOMENCLATURE', sim.state);
+  assert.ok(fakeContainer.innerHTML.includes('nom-grid'));
+});

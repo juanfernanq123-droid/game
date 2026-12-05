@@ -271,8 +271,20 @@ class MainActivity : ComponentActivity() {
       object : OnBackPressedCallback(true) {
         override fun handleOnBackPressed() {
           val wv = gameWebView
-          if (wv != null && wv.canGoBack()) {
-            wv.goBack()
+          if (wv != null) {
+            wv.evaluateJavascript(
+              "window.__handleAndroidBack ? window.__handleAndroidBack() : 'exit';",
+            ) { rawResult ->
+              if (rawResult == "\"handled\"") {
+                return@evaluateJavascript
+              }
+              if (wv.canGoBack()) {
+                wv.goBack()
+              } else {
+                isEnabled = false
+                onBackPressedDispatcher.onBackPressed()
+              }
+            }
           } else {
             isEnabled = false
             onBackPressedDispatcher.onBackPressed()
@@ -287,9 +299,17 @@ class MainActivity : ComponentActivity() {
     hideSystemBarsImmersive()
     gameWebView?.onResume()
     gameWebView?.resumeTimers()
+    gameWebView?.evaluateJavascript(
+      "window.__onAppForegroundResume && window.__onAppForegroundResume();",
+      null,
+    )
   }
 
   override fun onPause() {
+    gameWebView?.evaluateJavascript(
+      "window.__onAppBackgroundPause && window.__onAppBackgroundPause();",
+      null,
+    )
     gameWebView?.onPause()
     gameWebView?.pauseTimers()
     super.onPause()

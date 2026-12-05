@@ -96,8 +96,12 @@ export class LabModalController {
     const prevPtScrollLeft = this.container.querySelector('.pt-matrix-scroll')?.scrollLeft || 0;
 
     const isDelta = labType === 'CHEM_CHALLENGE';
+    const isWorkspace =
+      labType === 'PERIODIC_TABLE' ||
+      labType === 'BALANCER' ||
+      labType === 'REACTIONS_MOLAR';
     this.container.innerHTML = `
-      <div class="lab-shell ${isDelta ? 'lab-delta-compact' : ''}" style="border-color: ${labDef.accentColor}">
+      <div class="lab-shell ${isDelta ? 'lab-delta-compact' : ''} ${isWorkspace ? 'lab-workspace-shell' : ''}" style="border-color: ${labDef.accentColor}">
         <div class="lab-topbar">
           <div class="lab-topbar-title">
             <span class="lab-badge" style="color: ${labDef.accentColor}; border-color: ${labDef.accentColor}">${esc(labDef.code)}</span>
@@ -108,7 +112,7 @@ export class LabModalController {
           </div>
           <button type="button" class="btn-outline" data-action="close-lab">SALIR AL COMBATE</button>
         </div>
-        <div class="lab-scroll ${isDelta ? 'lab-delta-scroll' : ''}">
+        <div class="lab-scroll ${isDelta ? 'lab-delta-scroll' : ''} ${isWorkspace ? 'lab-workspace-scroll' : ''}">
           ${bodyHtml}
         </div>
       </div>
@@ -206,7 +210,7 @@ export class LabModalController {
       `;
     } else {
       inspectorHtml = `
-        <div class="lab-card" style="border-color:${sel.category.color}">
+        <div class="lab-card inspector-card" style="border-color:${sel.category.color}">
           <div class="inspector-top">
             ${this._renderBohrSvg(sel)}
             <div class="inspector-meta">
@@ -215,43 +219,49 @@ export class LabModalController {
                 <strong class="inspector-sym">${esc(sel.symbol)}</strong>
                 <span class="inspector-name">${esc(sel.nameEs)}</span>
               </div>
-              <div class="amber-line">${esc(sel.category.labelEs)} • ${esc(sel.state25C)} • Grupo ${sel.group}, Período ${sel.period}</div>
+              <div class="amber-line">${esc(sel.category.labelEs)} • ${esc(sel.state25C)} • G${sel.group}/P${sel.period}</div>
               <div class="emerald-line">p⁺ ${sel.protons} &nbsp;•&nbsp; e⁻ ${sel.electrons} &nbsp;•&nbsp; n⁰ ${sel.neutrons}</div>
             </div>
           </div>
-          <div class="stat-grid">
+          <div class="stat-grid compact">
             <div class="stat-pill"><span>Valencias</span><strong>${esc(sel.valences)}</strong></div>
-            <div class="stat-pill"><span>Est. de oxidación</span><strong>${esc(sel.oxidationStates)}</strong></div>
-            <div class="stat-pill"><span>Masa atómica</span><strong>${sel.atomicMass} u</strong></div>
-            <div class="stat-pill"><span>Config. electrónica</span><strong>${esc(sel.electronConfig)}</strong></div>
-            <div class="stat-pill"><span>Electronegatividad</span><strong>${sel.electronegativity ?? 'N/D'}</strong></div>
+            <div class="stat-pill"><span>Oxidación</span><strong>${esc(sel.oxidationStates)}</strong></div>
+            <div class="stat-pill"><span>Masa</span><strong>${sel.atomicMass} u</strong></div>
+            <div class="stat-pill"><span>Config. e⁻</span><strong>${esc(sel.electronConfig)}</strong></div>
+            <div class="stat-pill"><span>Electroneg.</span><strong>${sel.electronegativity ?? 'N/D'}</strong></div>
           </div>
-          <p class="muted-copy">${esc(sel.summaryEs)}</p>
+          <p class="muted-copy inspector-summary">${esc(sel.summaryEs)}</p>
         </div>
       `;
     }
 
     return `
-      <div class="lab-card">
-        <div class="row-between">
-          <strong class="emerald-text">CAPTURADOS: ${collected.size}/118</strong>
-          <span class="amber-text small-label">${esc(bossTierDescription(bossCount))}</span>
+      <div class="lab-toolbar">
+        <div class="lab-toolbar-row">
+          <div class="lab-progress-inline">
+            <strong class="emerald-text small-label">CAPTURADOS ${collected.size}/118</strong>
+            <div class="progress-bar small"><div class="progress-fill" style="width:${pct}%"></div></div>
+            <span class="amber-text small-label">${esc(bossTierDescription(bossCount))}</span>
+          </div>
+          <div class="search-row compact-search">
+            <input id="pt-search-input" class="tactical-input compact-input" type="search" value="${esc(this.ptSearch)}" placeholder="Buscar símbolo, nombre o Z..." autocomplete="off" />
+            ${this.ptSearch ? '<button type="button" class="btn-outline small" id="pt-clear-search">✕</button>' : ''}
+          </div>
         </div>
-        <div class="progress-bar"><div class="progress-fill" style="width:${pct}%"></div></div>
+        <div class="chip-scroll">${chips}</div>
       </div>
-      <div class="search-row">
-        <input id="pt-search-input" class="tactical-input" type="search" value="${esc(this.ptSearch)}" placeholder="Buscar elementos conseguidos (nombre, símbolo o Z)..." autocomplete="off" />
-        ${this.ptSearch ? '<button type="button" class="btn-outline small" id="pt-clear-search">Limpiar</button>' : ''}
-      </div>
-      <div class="chip-scroll">${chips}</div>
-      <div class="lab-card">
-        <div class="row-between">
-          <span class="cyan-text small-label">TABLA PERIÓDICA (18 GRUPOS × 7 PERÍODOS)</span>
-          <span class="muted-label">Desliza →</span>
+      <div class="lab-split-alpha">
+        <div class="lab-card lab-alpha-matrix-card">
+          <div class="row-between">
+            <span class="cyan-text small-label">TABLA PERIÓDICA (18 GRUPOS × 7 PERÍODOS)</span>
+            <span class="muted-label small-label">Toca un elemento →</span>
+          </div>
+          <div class="pt-matrix-scroll">${gridRows}</div>
         </div>
-        <div class="pt-matrix-scroll">${gridRows}</div>
+        <div class="lab-alpha-inspector-col">
+          ${inspectorHtml}
+        </div>
       </div>
-      ${inspectorHtml}
     `;
   }
 
@@ -264,7 +274,7 @@ export class LabModalController {
     const accent = el.category.color;
     let rings = '';
     shells.forEach((count, idx) => {
-      const r = 36 * ((idx + 1) / Math.max(1, shells.length));
+      const r = 34 * ((idx + 1) / Math.max(1, shells.length));
       const shown = Math.min(8, count);
       const dur = idx % 2 === 0 ? '4s' : '3s';
       const dir = idx % 2 === 0 ? '360' : '-360';
@@ -273,7 +283,7 @@ export class LabModalController {
         const a = (i / shown) * Math.PI * 2;
         const ex = 44 + Math.cos(a) * r;
         const ey = 44 + Math.sin(a) * r;
-        dots += `<circle cx="${ex.toFixed(1)}" cy="${ey.toFixed(1)}" r="2.8" fill="#80DEEA" />`;
+        dots += `<circle cx="${ex.toFixed(1)}" cy="${ey.toFixed(1)}" r="2.6" fill="#80DEEA" />`;
       }
       rings += `
         <circle cx="44" cy="44" r="${r.toFixed(1)}" fill="none" stroke="${accent}" stroke-opacity="0.35" stroke-width="1.5" />
@@ -284,9 +294,9 @@ export class LabModalController {
       `;
     });
     return `
-      <svg class="bohr-svg" viewBox="0 0 88 88" width="84" height="84" style="border-color:${accent}">
-        <circle cx="44" cy="44" r="10" fill="${accent}" fill-opacity="0.28" />
-        <circle cx="44" cy="44" r="6.5" fill="${accent}" />
+      <svg class="bohr-svg" viewBox="0 0 88 88" width="76" height="76" style="border-color:${accent}">
+        <circle cx="44" cy="44" r="9.5" fill="${accent}" fill-opacity="0.28" />
+        <circle cx="44" cy="44" r="6" fill="${accent}" />
         ${rings}
       </svg>
     `;
@@ -311,17 +321,22 @@ export class LabModalController {
       const unlocked = req.size > 0 && [...req].every((s) => collected.has(s));
       return `
         <button type="button" class="chip ${unlocked ? 'chip-unlocked' : 'chip-locked'}" data-bal-preset="${idx}">
-          ${unlocked ? '' : '🔒 '}${esc(unlocked ? title : `${title} (Bloqueado)`)}
+          ${unlocked ? '' : '🔒 '}${esc(unlocked ? title : `${title}`)}
         </button>
       `;
     }).join('');
 
-    let resultHtml = '';
+    let resultHtml = `
+      <div class="lab-card" style="border-color:var(--border)">
+        <strong class="cyan-text small-label">RESULTADO ESTEQUIOMÉTRICO</strong>
+        <p class="muted-copy">Selecciona una reacción de prueba o escribe una ecuación a la izquierda y pulsa BALANCEAR.</p>
+      </div>
+    `;
     if (this.balMissing.length > 0) {
       resultHtml = `
         <div class="lab-card error-card">
           <strong class="crimson-text">🔒 REACCIÓN BLOQUEADA</strong>
-          <p class="muted-copy">No puedes balancear ecuaciones con elementos que aún no consigues en combate. Faltan ${this.balMissing.length} elemento(s).</p>
+          <p class="muted-copy">No puedes balancear ecuaciones con elementos que aún no consigues en combate. Faltan ${this.balMissing.length} elemento(s): ${esc(this.balMissing.join(', '))}.</p>
         </div>
       `;
     } else if (this.balOutcome && !this.balOutcome.ok) {
@@ -345,7 +360,7 @@ export class LabModalController {
       `).join('');
 
       resultHtml = `
-        <div class="lab-card success-card">
+        <div class="lab-card success-card lab-result-card">
           <div class="row-between">
             <strong class="emerald-text">✓ ECUACIÓN BALANCEADA</strong>
             <span class="cyan-pill">${esc(res.reactionType)}</span>
@@ -356,34 +371,45 @@ export class LabModalController {
             <div class="check-row head"><span>Elemento</span><span>React.</span><span>Prod.</span><span>OK</span></div>
             ${checksRows}
           </div>
-          <div class="small-label muted-label">ANÁLISIS ESTEQUIMÉTRICO</div>
-          ${res.explanationSteps.map((s) => `<div class="muted-copy">${esc(s)}</div>`).join('')}
+          <div class="small-label muted-label">ANÁLISIS ESTEQUIOMÉTRICO</div>
+          <div class="lab-steps-list">
+            ${res.explanationSteps.map((s) => `<div class="muted-copy">${esc(s)}</div>`).join('')}
+          </div>
         </div>
       `;
     }
 
     return `
-      <div class="lab-card">
-        <div class="cyan-text small-label">ELEMENTOS DISPONIBLES PARA BALANCEO (${collected.size})</div>
-        <div class="${sorted.length ? 'emerald-text' : 'crimson-text'}">
-          ${sorted.length ? esc(sorted.join(' • ')) : 'Ninguno aún. Recoge cápsulas elementales derrotando zombies en la selva.'}
+      <div class="lab-split-two">
+        <div class="lab-split-col">
+          <div class="lab-card">
+            <div class="row-between">
+              <span class="cyan-text small-label">TUS ELEMENTOS (${collected.size})</span>
+              <span class="muted-label small-label">${sorted.length ? 'Listos para combinar' : 'Sin cápsulas'}</span>
+            </div>
+            <div class="${sorted.length ? 'emerald-text small-label' : 'crimson-text muted-copy'}">
+              ${sorted.length ? esc(sorted.join(' • ')) : 'Recoge cápsulas elementales derrotando zombies en la selva.'}
+            </div>
+          </div>
+          <div class="lab-card" style="border-color:#FFB300">
+            <div class="amber-text small-label">MOTOR DE BALANCEO (GAUSS-JORDAN)</div>
+            <div class="search-row">
+              <input id="bal-eq-input" class="tactical-input" type="text" value="${esc(this.balInput)}" placeholder="Ej: H2 + O2 -> H2O" autocomplete="off" />
+              <button type="button" class="btn-amber" id="bal-submit-btn">BALANCEAR</button>
+            </div>
+            <div class="token-grid">
+              ${tokens.map((tok) => `<button type="button" class="chip" data-bal-token="${esc(tok)}">${esc(tok.trim() || tok)}</button>`).join('')}
+            </div>
+          </div>
+          <div class="lab-card">
+            <div class="amber-text small-label">REACCIONES RÁPIDAS</div>
+            <div class="chip-wrap">${presetsHtml}</div>
+          </div>
+        </div>
+        <div class="lab-split-col lab-split-scroll">
+          ${resultHtml}
         </div>
       </div>
-      <div class="lab-card" style="border-color:#FFB300">
-        <div class="amber-text small-label">MOTOR DE BALANCEO AUTOMÁTICO (GAUSS-JORDAN)</div>
-        <div class="search-row">
-          <input id="bal-eq-input" class="tactical-input" type="text" value="${esc(this.balInput)}" placeholder="Ej: H2 + O2 -> H2O" autocomplete="off" />
-          <button type="button" class="btn-amber" id="bal-submit-btn">BALANCEAR</button>
-        </div>
-        <div class="chip-scroll">
-          ${tokens.map((tok) => `<button type="button" class="chip" data-bal-token="${esc(tok)}">${esc(tok.trim() || tok)}</button>`).join('')}
-        </div>
-      </div>
-      <div>
-        <div class="muted-label small-label">REACCIONES DE PRUEBA</div>
-        <div class="chip-scroll">${presetsHtml}</div>
-      </div>
-      ${resultHtml}
     `;
   }
 
@@ -393,7 +419,7 @@ export class LabModalController {
     const sampleChips = samples.map((f) => {
       const req = extractElementsFromFormula(f);
       const unlocked = req.size > 0 && [...req].every((s) => collected.has(s));
-      return `<button type="button" class="chip ${unlocked ? 'chip-unlocked' : 'chip-locked'}" data-mol-sample="${esc(f)}">${unlocked ? esc(formatFormulaWithSubscripts(f)) : '🔒 Bloqueado'}</button>`;
+      return `<button type="button" class="chip ${unlocked ? 'chip-unlocked' : 'chip-locked'}" data-mol-sample="${esc(f)}">${unlocked ? esc(formatFormulaWithSubscripts(f)) : '🔒'}</button>`;
     }).join('');
 
     const used = extractElementsFromFormula(this.molInput);
@@ -403,27 +429,29 @@ export class LabModalController {
 
     let molarHtml = '';
     if (missing.length > 0) {
-      molarHtml = `<div class="lab-card error-card">🔒 No puedes ver la masa molar ni realizar análisis con elementos que aún no consigues en la selva.</div>`;
+      molarHtml = `<div class="lab-card error-card">🔒 Faltan elementos por conseguir en la selva (${esc(missing.join(', '))}) para analizar esta fórmula.</div>`;
     } else if (!molar) {
       molarHtml = `<p class="muted-copy">Ingresa una fórmula válida usando tus elementos conseguidos (ej. H2O).</p>`;
     } else {
       molarHtml = `
-        <div class="equation-display row-between">
+        <div class="equation-display row-between compact-eq">
           <div>
-            <strong style="font-size:1.25rem">${esc(molar.formula)}</strong>
+            <strong style="font-size:1.15rem">${esc(molar.formula)}</strong>
             <div class="muted-label small-label">Masa molar total</div>
           </div>
-          <strong class="emerald-text" style="font-size:1.25rem">${molar.totalMolarMass.toFixed(3)} g/mol</strong>
+          <strong class="emerald-text" style="font-size:1.15rem">${molar.totalMolarMass.toFixed(3)} g/mol</strong>
         </div>
-        ${molar.breakdown.map((b) => `
-          <div class="breakdown-row">
-            <div class="row-between">
-              <span>${esc(b.symbol)} (${esc(b.nameEs)}) ×${b.count}</span>
-              <span class="amber-text">${b.subtotalMass.toFixed(2)} g/mol (${b.percentage.toFixed(1)}%)</span>
+        <div class="breakdown-list">
+          ${molar.breakdown.map((b) => `
+            <div class="breakdown-row">
+              <div class="row-between small-label">
+                <span>${esc(b.symbol)} (${esc(b.nameEs)}) ×${b.count}</span>
+                <span class="amber-text">${b.subtotalMass.toFixed(2)} g/mol (${b.percentage.toFixed(1)}%)</span>
+              </div>
+              <div class="progress-bar small"><div class="progress-fill cyan" style="width:${Math.min(100, b.percentage).toFixed(1)}%"></div></div>
             </div>
-            <div class="progress-bar small"><div class="progress-fill cyan" style="width:${Math.min(100, b.percentage).toFixed(1)}%"></div></div>
-          </div>
-        `).join('')}
+          `).join('')}
+        </div>
       `;
     }
 
@@ -438,33 +466,39 @@ export class LabModalController {
       return `
         <div class="recipe-row ${unlocked ? 'unlocked' : ''}">
           <div class="recipe-info">
-            <div class="${unlocked ? 'amber-text' : 'muted-label'}" style="font-weight:700">${esc(unlocked ? rec.title : `${rec.title} (Bloqueada)`)}</div>
-            <div class="muted-copy">${unlocked ? esc(eqText) : `Faltan ${[...req].filter((s) => !collected.has(s)).length} elemento(s) por conseguir en combate`}</div>
+            <div class="${unlocked ? 'amber-text' : 'muted-label'} small-label" style="font-weight:800">${esc(unlocked ? rec.title : `${rec.title} (Bloqueada)`)}</div>
+            <div class="muted-copy" style="font-size:0.76rem">${unlocked ? esc(eqText) : `Faltan ${[...req].filter((s) => !collected.has(s)).length} elemento(s)`}</div>
             ${unlocked && isMixed ? `<div class="emerald-text small-label">✓ ${esc(rec.resultNote)} (${mass ? `${mass.totalMolarMass.toFixed(2)} g/mol` : ''})</div>` : ''}
           </div>
           ${unlocked
-            ? `<button type="button" class="${isMixed ? 'btn-emerald' : 'btn-cyan'}" data-mix-idx="${idx}">${isMixed ? 'MEZCLADO ✓' : 'MEZCLAR'}</button>`
+            ? `<button type="button" class="${isMixed ? 'btn-emerald' : 'btn-cyan'} btn-compact" data-mix-idx="${idx}">${isMixed ? 'MEZCLADO ✓' : 'MEZCLAR'}</button>`
             : '<span class="crimson-text">🔒</span>'}
         </div>
       `;
     }).join('');
 
     return `
-      <div class="lab-card">
-        <div class="emerald-text small-label">ELEMENTOS DISPONIBLES PARA MEZCLAS (${collected.size})</div>
-        <div class="${sorted.length ? '' : 'crimson-text'}">${sorted.length ? esc(sorted.join(' • ')) : 'Sin elementos aún. Recoge cápsulas en la selva.'}</div>
-      </div>
-      <div class="lab-card" style="border-color:#00E676">
-        <div class="emerald-text small-label">CALCULADORA DE MASA MOLAR Y COMPOSICIÓN %</div>
-        <div class="search-row">
-          <input id="mol-formula-input" class="tactical-input" type="text" value="${esc(this.molInput)}" placeholder="Ej: H2O" autocomplete="off" />
+      <div class="lab-split-two">
+        <div class="lab-split-col">
+          <div class="lab-card">
+            <div class="emerald-text small-label">ELEMENTOS DISPONIBLES (${collected.size})</div>
+            <div class="${sorted.length ? 'small-label' : 'crimson-text muted-copy'}">${sorted.length ? esc(sorted.join(' • ')) : 'Sin elementos aún. Recoge cápsulas en la selva.'}</div>
+          </div>
+          <div class="lab-card" style="border-color:#00E676">
+            <div class="emerald-text small-label">CALCULADORA DE MASA MOLAR Y %</div>
+            <div class="search-row">
+              <input id="mol-formula-input" class="tactical-input compact-input" type="text" value="${esc(this.molInput)}" placeholder="Ej: H2O" autocomplete="off" />
+            </div>
+            <div class="chip-wrap">${sampleChips}</div>
+            ${molarHtml}
+          </div>
         </div>
-        <div class="chip-scroll">${sampleChips}</div>
-        ${molarHtml}
-      </div>
-      <div class="lab-card" style="border-color:#00E5FF">
-        <div class="cyan-text small-label">⚗ SINTETIZADOR DE MEZCLAS Y REACCIONES</div>
-        <div class="recipe-list">${recipesHtml}</div>
+        <div class="lab-split-col lab-split-scroll">
+          <div class="lab-card" style="border-color:#00E5FF">
+            <div class="cyan-text small-label">⚗ SINTETIZADOR DE MEZCLAS Y REACCIONES</div>
+            <div class="recipe-list">${recipesHtml}</div>
+          </div>
+        </div>
       </div>
     `;
   }
@@ -560,9 +594,11 @@ export class LabModalController {
       const unlockedCount = allInCat.filter((e) => collected.has(e.symbol)).length;
       if (!visible.length && this.vaultOnlyCollected) return '';
 
-      const cards = visible.map((el) => {
+      const ownedCards = [];
+      const lockedTiles = [];
+      for (const el of visible) {
         if (collected.has(el.symbol)) {
-          return `
+          ownedCards.push(`
             <div class="vault-card" style="border-color:${cat.color}">
               <div class="vault-head">
                 <div class="vault-badge" style="border-color:${cat.color};color:${cat.color}">
@@ -571,32 +607,29 @@ export class LabModalController {
                 </div>
                 <div>
                   <div><strong>${el.atomicNumber}. ${esc(el.nameEs)}</strong> <span class="emerald-text">✓</span></div>
-                  <div class="small-label" style="color:${cat.color}">Masa: ${el.atomicMass} u • Config: ${esc(el.electronConfig)} • ${esc(el.state25C)}</div>
+                  <div class="small-label" style="color:${cat.color}">${el.atomicMass} u • ${esc(el.electronConfig)} • ${esc(el.state25C)}</div>
                 </div>
               </div>
-              <div class="stat-grid">
-                <div class="stat-pill"><span>p⁺</span><strong>${el.protons}</strong></div>
-                <div class="stat-pill"><span>e⁻</span><strong>${el.electrons}</strong></div>
-                <div class="stat-pill"><span>n⁰</span><strong>${el.neutrons}</strong></div>
+              <div class="stat-grid compact">
+                <div class="stat-pill"><span>p⁺ / e⁻ / n⁰</span><strong>${el.protons} / ${el.electrons} / ${el.neutrons}</strong></div>
                 <div class="stat-pill"><span>Valencias</span><strong>${esc(el.valences)}</strong></div>
                 <div class="stat-pill"><span>Oxidación</span><strong>${esc(el.oxidationStates)}</strong></div>
+                <div class="stat-pill"><span>EN / Pos</span><strong>${el.electronegativity ?? 'N/D'} • G${el.group}/P${el.period}</strong></div>
               </div>
-              <div class="muted-copy">EN: ${el.electronegativity ?? 'N/D'} • Grupo ${el.group}, Período ${el.period} — ${esc(el.summaryEs)}</div>
+              <div class="muted-copy" style="font-size:0.75rem;margin:0">${esc(el.summaryEs)}</div>
             </div>
-          `;
+          `);
+        } else {
+          const gated = el.atomicNumber > maxZ;
+          const reqText = el.atomicNumber <= 54 ? 'Vence a Dalton (Ol.10)' : el.atomicNumber <= 86 ? 'Vence a Schrödinger (Ol.20)' : 'Vence a Bohr (Ol.30)';
+          lockedTiles.push(`
+            <div class="vault-locked-tile">
+              <strong>🔒 Z=${el.atomicNumber}</strong>
+              <span class="${gated ? 'amber-text' : 'muted-label'} small-label">${gated ? reqText : 'En selva'}</span>
+            </div>
+          `);
         }
-        const gated = el.atomicNumber > maxZ;
-        const reqText = el.atomicNumber <= 54 ? 'Vence a Dalton (Ol. 10)' : el.atomicNumber <= 86 ? 'Vence a Schrödinger (Ol. 20)' : 'Vence a Bohr (Ol. 30)';
-        return `
-          <div class="vault-locked-row">
-            <div>
-              <strong>🔒 Z = ${el.atomicNumber}</strong>
-              <span class="${gated ? 'amber-text' : 'muted-label'} small-label"> — ${gated ? reqText : 'Disponible en cápsulas de la selva'}</span>
-            </div>
-            <span class="${gated ? 'amber-text' : 'muted-label'} small-label">${gated ? 'JEFE' : 'PENDIENTE'}</span>
-          </div>
-        `;
-      }).join('');
+      }
 
       return `
         <div class="lab-card" style="border-color:${cat.color}">
@@ -604,26 +637,26 @@ export class LabModalController {
             <strong style="color:${cat.color}">${esc(cat.labelEs.toUpperCase())}</strong>
             <span class="small-label">${unlockedCount} / ${allInCat.length} desbloqueados</span>
           </div>
-          <div class="vault-list">${cards}</div>
+          ${ownedCards.length ? `<div class="vault-grid">${ownedCards.join('')}</div>` : ''}
+          ${lockedTiles.length ? `<div class="vault-locked-grid">${lockedTiles.join('')}</div>` : ''}
         </div>
       `;
     }).join('');
 
     return `
-      <div class="lab-card" style="border-color:#00E5FF">
-        <div class="row-between">
-          <div>
-            <strong class="amber-text">★ COLECCIÓN QUÍMICA (${collected.size}/118)</strong>
-            <div class="emerald-text small-label">${esc(bossTierDescription(bossCount))}</div>
+      <div class="lab-toolbar">
+        <div class="lab-toolbar-row">
+          <div class="lab-progress-inline">
+            <strong class="amber-text small-label">★ COLECCIÓN ${collected.size}/118</strong>
+            <div class="progress-bar small"><div class="progress-fill" style="width:${pct}%"></div></div>
+            <span class="emerald-text small-label">${esc(bossTierDescription(bossCount))} (Z≤${maxZ})</span>
           </div>
           <button type="button" class="chip ${this.vaultOnlyCollected ? 'chip-active' : ''}" id="vault-filter-toggle">
-            ${this.vaultOnlyCollected ? 'Solo conseguidos' : 'Ver todos (118)'}
+            ${this.vaultOnlyCollected ? '✓ Solo conseguidos' : 'Ver todos (118)'}
           </button>
         </div>
-        <div class="progress-bar"><div class="progress-fill" style="width:${pct}%"></div></div>
-        <p class="muted-copy">Clasificación por familia y Z. Cápsulas habilitadas hasta Z=${maxZ}.</p>
+        <div class="chip-scroll">${chips}</div>
       </div>
-      <div class="chip-scroll">${chips}</div>
       ${sections || '<div class="lab-card muted-copy">Aún no has recolectado cápsulas elementales. Derrota zombies en la selva.</div>'}
     `;
   }
@@ -673,10 +706,10 @@ export class LabModalController {
               <span class="nom-fam-pill" style="border-color:${fam.color};color:${fam.color}">${esc(fam.label)}</span>
             </div>
             <span class="small-label ${ownedAll ? 'emerald-text' : 'muted-label'}">
-              ${ownedAll ? '✓ Elementos en inventario' : `Faltan: ${esc(missingSyms.join(', '))}`}
+              ${ownedAll ? '✓ Completo' : `Faltan: ${esc(missingSyms.join(', '))}`}
             </span>
           </div>
-          <div class="small-label amber-text">Estados de oxidación: ${esc(c.oxidationNote)}</div>
+          <div class="small-label amber-text">Ox: ${esc(c.oxidationNote)}</div>
           <div class="nom-systems-grid">
             <div class="nom-sys-box sys">
               <span class="nom-sys-label">SISTEMÁTICA (IUPAC)</span>
@@ -696,27 +729,26 @@ export class LabModalController {
     }).join('');
 
     return `
-      <div class="lab-card" style="border-color:#FF4F9A">
-        <div class="row-between">
-          <div>
-            <strong style="color:#FF4F9A">📘 NOMENCLATURA INORGÁNICA Y MEZCLAS (${filtered.length}/${NOMENCLATURE_COMPOUNDS.length})</strong>
-            <div class="muted-copy">Compara los 3 sistemas oficiales de nomenclatura química organizados por función.</div>
+      <div class="lab-toolbar">
+        <div class="lab-toolbar-row">
+          <div class="row-gap">
+            <strong style="color:#FF4F9A" class="small-label">📘 NOMENCLATURA (${filtered.length}/${NOMENCLATURE_COMPOUNDS.length})</strong>
+            <div class="nom-legend-row">
+              <span class="nom-legend-pill sys"><strong>IUPAC:</strong> griegos</span>
+              <span class="nom-legend-pill stock"><strong>Stock:</strong> romanos</span>
+              <span class="nom-legend-pill trad"><strong>Trad:</strong> -oso/-ico</span>
+            </div>
           </div>
-          <button type="button" class="chip ${this.nomOnlyOwned ? 'chip-active' : ''}" id="nom-owned-toggle">
-            ${this.nomOnlyOwned ? '✓ Con mis elementos' : 'Ver todos'}
-          </button>
+          <div class="search-row compact-search">
+            <input id="nom-search-input" class="tactical-input compact-input" type="search" value="${esc(this.nomSearch)}" placeholder="Buscar fórmula o nombre..." autocomplete="off" />
+            ${this.nomSearch ? '<button type="button" class="btn-outline small" id="nom-clear-search">✕</button>' : ''}
+            <button type="button" class="chip ${this.nomOnlyOwned ? 'chip-active' : ''}" id="nom-owned-toggle">
+              ${this.nomOnlyOwned ? '✓ Con mis elem.' : 'Ver todos'}
+            </button>
+          </div>
         </div>
-        <div class="nom-legend-row">
-          <span class="nom-legend-pill sys"><strong>Sistemática:</strong> Prefijos griegos (mono-, di-, tri-...)</span>
-          <span class="nom-legend-pill stock"><strong>Stock:</strong> Valencia en números romanos (I, II, III...)</span>
-          <span class="nom-legend-pill trad"><strong>Tradicional:</strong> Prefijos/sufijos hipo-oso, -oso, -ico, per-ico</span>
-        </div>
+        <div class="chip-scroll">${familyChips}</div>
       </div>
-      <div class="search-row">
-        <input id="nom-search-input" class="tactical-input" type="search" value="${esc(this.nomSearch)}" placeholder="Buscar fórmula o nombre (ej: Fe2O3, férrico, sulfúrico, NaOH)..." autocomplete="off" />
-        ${this.nomSearch ? '<button type="button" class="btn-outline small" id="nom-clear-search">Limpiar</button>' : ''}
-      </div>
-      <div class="chip-scroll">${familyChips}</div>
       <div class="nom-grid">
         ${cardsHtml || '<div class="lab-card muted-copy">No se encontraron compuestos con ese filtro.</div>'}
       </div>

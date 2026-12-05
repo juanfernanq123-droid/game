@@ -78,6 +78,18 @@ export class GameAudioEngine {
     }
   }
 
+  suspend() {
+    if (this.ctx && this.ctx.state === 'running') {
+      this.ctx.suspend().catch(() => {});
+    }
+  }
+
+  resumeIfNeeded() {
+    if (this.ctx && this.ctx.state === 'suspended' && this.trackMode !== 'SILENT') {
+      this.ctx.resume().catch(() => {});
+    }
+  }
+
   _scheduler() {
     if (!this.ctx || this.ctx.state !== 'running') return;
     if (!this.musicEnabled || this.musicVolume <= 0.01 || this.trackMode === 'SILENT') {

@@ -658,6 +658,23 @@ export class GameSimulation {
     this._syncAudioTrack();
   }
 
+  resetToStartScreen() {
+    this._soloSnapshot = null;
+    this.clearMovementAndFire();
+    const hadSaved = Boolean(this.state.hasSavedProgress);
+    const prevUnlocked = new Set(this.state.unlockedBossHeroes);
+    const prevHero = this.state.player.hero;
+    const wasCoop = Boolean(this.state.coopActive);
+    const fresh = this._createInitialState('BRIEFING');
+    if (!wasCoop) {
+      fresh.hasSavedProgress = hadSaved;
+      fresh.unlockedBossHeroes = prevUnlocked;
+      fresh.player = this._createPlayerState({ hero: prevHero });
+    }
+    this.state = fresh;
+    this._syncAudioTrack();
+  }
+
   startCoopMatch(role = this.state.coopRole || 'HOST') {
     this.captureSoloSnapshot();
     this.clearMovementAndFire();
