@@ -212,6 +212,48 @@ export function deserializeExplosions(rawInput) {
   }
 }
 
+export function encodeCompactHazards(hazards) {
+  return (hazards || []).slice(0, 24).map((h) => ({
+    id: h.id,
+    sx: round1(h.startX),
+    sy: round1(h.startY),
+    tx: round1(h.targetX),
+    ty: round1(h.targetY),
+    r: Math.round(h.radius || 120),
+    fm: Math.round(h.fuseMs || 0),
+    tf: Math.round(h.totalFuseMs || 1400),
+    d: Math.round(h.damage || 25),
+    c: h.color || '#FF7043',
+    fp: Boolean(h.fromPlayer),
+  }));
+}
+
+export function serializeHazards(hazards) {
+  return JSON.stringify(encodeCompactHazards(hazards));
+}
+
+export function deserializeHazards(rawInput) {
+  try {
+    const arr = Array.isArray(rawInput) ? rawInput : JSON.parse(rawInput || '[]');
+    if (!Array.isArray(arr)) return [];
+    return arr.map((h) => ({
+      id: Number(h.id),
+      startX: Number(h.sx || 0),
+      startY: Number(h.sy || 0),
+      targetX: Number(h.tx || 0),
+      targetY: Number(h.ty || 0),
+      radius: Number(h.r || 120),
+      fuseMs: Number(h.fm || 0),
+      totalFuseMs: Number(h.tf || 1400),
+      damage: Number(h.d || 25),
+      color: h.c || '#FF7043',
+      fromPlayer: Boolean(h.fp),
+    }));
+  } catch {
+    return [];
+  }
+}
+
 const RTC_CONFIG = {
   iceServers: [
     { urls: 'stun:stun.l.google.com:19302' },
@@ -444,6 +486,7 @@ export class CoopManager {
       unlockedBossHeroes: new Set(),
       enemies: [],
       projectiles: [],
+      hazards: [],
       pickups: [],
       explosions: [],
       bannerAnnouncement: `SALA ${code} EN ESPERA`,
@@ -717,6 +760,7 @@ export class CoopManager {
       bannerAnnouncement: String(simState.bannerAnnouncement || '').slice(0, 180),
       enemiesJson: serializeEnemies(simState.enemies),
       projectilesJson: serializeProjectiles(simState.projectiles),
+      hazardsJson: serializeHazards(simState.hazards),
       pickupsJson: serializePickups(simState.pickups),
       explosionsJson: serializeExplosions(simState.explosions),
       updatedAt: serverTimestampFn ? serverTimestampFn() : Date.now(),
@@ -754,6 +798,7 @@ export class CoopManager {
       bannerAnnouncement: simState.bannerAnnouncement ? String(simState.bannerAnnouncement).slice(0, 180) : null,
       enemies: encodeCompactEnemies(simState.enemies),
       projectiles: encodeCompactProjectiles(simState.projectiles),
+      hazards: encodeCompactHazards(simState.hazards),
       pickups: encodeCompactPickups(simState.pickups),
       explosions: encodeCompactExplosions(simState.explosions),
       updatedAt: Date.now(),
@@ -929,6 +974,7 @@ export class CoopManager {
         bannerAnnouncement: roomData.bannerAnnouncement || null,
         enemies: deserializeEnemies(roomData.enemies ?? roomData.enemiesJson),
         projectiles: deserializeProjectiles(roomData.projectiles ?? roomData.projectilesJson),
+        hazards: deserializeHazards(roomData.hazards ?? roomData.hazardsJson),
         pickups: deserializePickups(roomData.pickups ?? roomData.pickupsJson),
         explosions: deserializeExplosions(roomData.explosions ?? roomData.explosionsJson),
       });

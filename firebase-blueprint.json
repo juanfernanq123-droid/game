@@ -1,61 +1,36 @@
 {
   "entities": {
-    "ZombieRecord": {
-      "title": "ZombieRecord",
-      "description": "Registro heredado por usuario de partida.",
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Entrada pública única por jugador en el ranking global en tiempo real ordenada por puntaje (leaderboard/{uid}).",
       "type": "object",
       "properties": {
-        "userId": { "type": "string" },
-        "playerName": { "type": "string" },
+        "uid": { "type": "string" },
+        "displayName": { "type": "string" },
+        "photoURL": { "type": "string" },
+        "score": { "type": "integer" },
         "zombiesKilled": { "type": "integer" },
         "waveReached": { "type": "integer" },
-        "score": { "type": "integer" },
         "elementsUnlocked": { "type": "integer" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
-        "userId",
-        "playerName",
-        "zombiesKilled",
-        "waveReached",
+        "uid",
+        "displayName",
         "score",
-        "elementsUnlocked",
         "createdAt",
         "updatedAt"
       ]
     },
-    "GlobalRankEntry": {
-      "title": "GlobalRankEntry",
-      "description": "Entrada única por jugador en el ranking global en tiempo real (sin eliminación ni edición manual de puntaje; solo cambio de nombre).",
+    "UserProgress": {
+      "title": "UserProgress",
+      "description": "Progreso guardado en la nube del usuario autenticado con Google en users/{uid} (oleada, puntos, logros, recursos y mejoras) compartido entre Web y Android APK.",
       "type": "object",
       "properties": {
-        "userId": { "type": "string" },
-        "playerName": { "type": "string" },
-        "zombiesKilled": { "type": "integer" },
-        "waveReached": { "type": "integer" },
-        "score": { "type": "integer" },
-        "elementsUnlocked": { "type": "integer" },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
-      },
-      "required": [
-        "userId",
-        "playerName",
-        "zombiesKilled",
-        "waveReached",
-        "score",
-        "elementsUnlocked",
-        "createdAt",
-        "updatedAt"
-      ]
-    },
-    "PlayerProgress": {
-      "title": "PlayerProgress",
-      "description": "Progreso automático en la nube del usuario autenticado (oleada, jefes vencidos, personajes desbloqueados, elementos recolectados y mejoras).",
-      "type": "object",
-      "properties": {
-        "userId": { "type": "string" },
+        "uid": { "type": "string" },
+        "displayName": { "type": "string" },
+        "photoURL": { "type": "string" },
         "collectedElements": { "type": "array", "items": { "type": "string" } },
         "currentWave": { "type": "integer" },
         "bossesDefeatedCount": { "type": "integer" },
@@ -70,13 +45,29 @@
         "luckBonus": { "type": "number" },
         "bonusMaxHp": { "type": "integer" },
         "shield": { "type": "integer" },
+        "bulletSizeMultiplier": { "type": "number" },
+        "multiShotCount": { "type": "integer" },
+        "pierceChance": { "type": "number" },
+        "daltonShotCount": { "type": "integer" },
+        "daltonShieldCooldownReductionMs": { "type": "integer" },
+        "schroCatCount": { "type": "integer" },
+        "schroBlastScale": { "type": "number" },
+        "schroTrackingBoost": { "type": "number" },
+        "bohrElectronCount": { "type": "integer" },
+        "bohrSpinBoost": { "type": "number" },
+        "bohrBoltCount": { "type": "integer" },
+        "nobelVolleyCount": { "type": "integer" },
+        "nobelBlastScale": { "type": "number" },
+        "ferHeartCount": { "type": "integer" },
+        "ferHeartPower": { "type": "number" },
+        "pendingUpgradeCount": { "type": "integer" },
         "acquiredUpgrades": { "type": "array", "items": { "type": "string" } },
         "unlockedBossHeroes": { "type": "array", "items": { "type": "string" } },
         "activeHero": { "type": "string" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
-        "userId",
+        "uid",
         "collectedElements",
         "currentWave",
         "bossesDefeatedCount",
@@ -97,7 +88,7 @@
     },
     "CoopRoom": {
       "title": "CoopRoom",
-      "description": "Sala cooperativa en tiempo real donde el anfitrión sincroniza enemigos, oleadas, jefes, proyectiles y botín compartido.",
+      "description": "Sala cooperativa en tiempo real donde el anfitrión sincroniza enemigos, oleadas, jefes, proyectiles, peligros y botín compartido.",
       "type": "object",
       "properties": {
         "roomCode": { "type": "string" },
@@ -111,11 +102,15 @@
         "enemiesDefeated": { "type": "integer" },
         "score": { "type": "integer" },
         "worldTick": { "type": "integer" },
+        "teamUpgradeRound": { "type": "integer" },
+        "coopUpgradePaused": { "type": "boolean" },
+        "coopWaitingNames": { "type": "array", "items": { "type": "string" } },
         "collectedElements": { "type": "array", "items": { "type": "string" } },
         "unlockedBossHeroes": { "type": "array", "items": { "type": "string" } },
         "bannerAnnouncement": { "type": "string" },
         "enemiesJson": { "type": "string" },
         "projectilesJson": { "type": "string" },
+        "hazardsJson": { "type": "string" },
         "pickupsJson": { "type": "string" },
         "explosionsJson": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time" },
@@ -170,6 +165,8 @@
         "kills": { "type": "integer" },
         "alive": { "type": "boolean" },
         "ready": { "type": "boolean" },
+        "awaitingUpgrade": { "type": "boolean" },
+        "pendingUpgradeCount": { "type": "integer" },
         "pendingShotsJson": { "type": "string" },
         "claimPickupIdsJson": { "type": "string" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -203,17 +200,13 @@
     }
   },
   "firestore": {
-    "/ranking/{playerId}": {
-      "schema": { "$ref": "#/entities/GlobalRankEntry" },
-      "description": "Ranking global compartido en tiempo real con un único documento por jugador (playerId == userId)."
+    "/leaderboard/{playerId}": {
+      "schema": { "$ref": "#/entities/LeaderboardEntry" },
+      "description": "Ranking global en tiempo real ordenado por puntaje de mayor a menor (playerId == uid)."
     },
-    "/users/{userId}/zombie_records/{recordId}": {
-      "schema": { "$ref": "#/entities/ZombieRecord" },
-      "description": "Colección heredada de registros por usuario."
-    },
-    "/users/{userId}/progress/{progressId}": {
-      "schema": { "$ref": "#/entities/PlayerProgress" },
-      "description": "Estado guardado automáticamente de la partida y colección del usuario."
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProgress" },
+      "description": "Progreso de partida y recursos químicos del jugador autenticado con Google (userId == uid)."
     },
     "/coop_rooms/{roomId}": {
       "schema": { "$ref": "#/entities/CoopRoom" },

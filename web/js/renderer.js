@@ -7,11 +7,13 @@ import {
   WEAPON_TYPES,
 } from './constants.js';
 import {
+  getAlienUfoPixelSprite,
   getGrassPatternCanvas,
   getHeroSurvivorSprite,
   getPixelBushSprite,
   getPixelTentSprite,
   getPixelTreeSprite,
+  getRobotMechPixelSprite,
   getZombiePixelSprite,
 } from './pixelSprites.js';
 
@@ -144,6 +146,10 @@ export function renderWorld(ctx, viewW, viewH, state, nowMs, settings = {}, uiOp
     drawPickup(ctx, pickup, pulse);
   }
 
+  for (const hz of (state.hazards || [])) {
+    drawDynamiteGroundZone(ctx, hz, pulse);
+  }
+
   for (const enemy of state.enemies) {
     if (enemy.x < camX - 180 || enemy.x > camX + viewWorldW + 180) continue;
     if (enemy.y < camY - 180 || enemy.y > camY + viewWorldH + 180) continue;
@@ -165,6 +171,10 @@ export function renderWorld(ctx, viewW, viewH, state, nowMs, settings = {}, uiOp
 
   for (const proj of state.projectiles) {
     drawProjectile(ctx, proj, pulse);
+  }
+
+  for (const hz of (state.hazards || [])) {
+    drawDynamiteFlightStick(ctx, hz, pulse);
   }
 
   for (const exp of state.explosions) {
@@ -994,6 +1004,39 @@ function drawPlayerHero(ctx, player, pulse, styleTheme, isDowned = false) {
     ctx.fillStyle = '#FFD54F';
     drawHeartShape(ctx, px, py - 31, 5);
     ctx.fill();
+  } else if (player.hero === 'ALFRED_NOBEL') {
+    // Inventor Alfred Nobel hero: dark coat, amber-orange goggles, dynamite bandolier
+    ctx.strokeStyle = `rgba(255, 112, 67, ${(0.28 + 0.16 * pulse).toFixed(2)})`;
+    ctx.lineWidth = 2.2;
+    drawCircle(ctx, px, py, 36);
+    ctx.stroke();
+
+    ctx.fillStyle = '#2B1810';
+    ctx.fillRect(px - 11, py + 8 + legOffset, 8, 11);
+    ctx.fillRect(px + 3, py + 8 - legOffset, 8, 11);
+    ctx.fillStyle = '#3E2723';
+    drawRoundedRect(ctx, px - 14, py - 9, 28, 22, 6);
+    ctx.fill();
+    ctx.strokeStyle = '#FF7043';
+    ctx.lineWidth = 2.2;
+    drawRoundedRect(ctx, px - 14, py - 9, 28, 22, 6);
+    ctx.stroke();
+
+    // Red dynamite sticks strapped across chest
+    ctx.fillStyle = '#E53935';
+    ctx.fillRect(px - 8, py - 5, 4, 12);
+    ctx.fillRect(px - 2, py - 5, 4, 12);
+    ctx.fillRect(px + 4, py - 5, 4, 12);
+
+    // Head + beard + safety goggles
+    ctx.fillStyle = '#FFCCBC';
+    drawCircle(ctx, px, py - 15, 10.5);
+    ctx.fill();
+    ctx.fillStyle = '#D7CCC8';
+    ctx.fillRect(px - 7, py - 12, 14, 7);
+    ctx.fillStyle = '#FFB300';
+    ctx.fillRect(px - 8, py - 19, 6, 4);
+    ctx.fillRect(px + 2, py - 19, 6, 4);
   }
 
   // Weapon Barrel
@@ -1162,6 +1205,35 @@ function drawProjectile(ctx, proj, pulse) {
     ctx.fillStyle = '#FFFFFF';
     drawCircle(ctx, proj.x, proj.y, proj.radius * 0.42);
     ctx.fill();
+  } else if (proj.kind === 'HERO_DYNAMITE') {
+    const cx = proj.x;
+    const cy = proj.y;
+    const spin = (proj.lifeMs || 0) * 0.015;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(spin);
+    ctx.fillStyle = 'rgba(255, 112, 67, 0.35)';
+    drawCircle(ctx, 0, 0, proj.radius * 1.7);
+    ctx.fill();
+    ctx.fillStyle = '#D32F2F';
+    drawRoundedRect(ctx, -9, -5, 18, 10, 3);
+    ctx.fill();
+    ctx.strokeStyle = '#1E1410';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = '#263238';
+    ctx.fillRect(-3, -5, 6, 10);
+    // Lit fuse & spark
+    ctx.strokeStyle = '#D7CCC8';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(9, -2);
+    ctx.lineTo(14, -6);
+    ctx.stroke();
+    ctx.fillStyle = pulse > 0.4 ? '#FFEA00' : '#FF5722';
+    drawCircle(ctx, 15, -7, 4);
+    ctx.fill();
+    ctx.restore();
   } else {
     // Piercing tracer tail when bullet has pierceChance
     if (proj.fromPlayer && proj.pierceChance > 0) {
@@ -1190,6 +1262,103 @@ function drawProjectile(ctx, proj, pulse) {
   }
 }
 
+function drawDynamiteGroundZone(ctx, hz, pulse) {
+  const total = Math.max(1, hz.totalFuseMs || 1450);
+  const progress = clamp(1 - (hz.fuseMs || 0) / total, 0, 1);
+  const r = Math.max(24, hz.radius || 132);
+  const tx = hz.targetX;
+  const ty = hz.targetY;
+
+  ctx.save();
+  // 1. Translucent blast damage area fill (grows brighter as detonation nears)
+  ctx.fillStyle = `rgba(255, 72, 34, ${(0.14 + 0.24 * progress + 0.06 * pulse).toFixed(2)})`;
+  drawCircle(ctx, tx, ty, r);
+  ctx.fill();
+
+  // 2. Exact outer damage distance boundary (crisp dashed danger ring)
+  ctx.strokeStyle = progress > 0.72 ? '#FFEA00' : '#FF5722';
+  ctx.lineWidth = progress > 0.72 ? 4 : 3;
+  ctx.setLineDash([12, 8]);
+  ctx.lineDashOffset = -progress * 48;
+  drawCircle(ctx, tx, ty, r);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // 3. Expanding inner shockwave ring showing exact countdown ratio toward blast boundary
+  ctx.fillStyle = `rgba(255, 196, 0, ${(0.18 + 0.16 * progress).toFixed(2)})`;
+  drawCircle(ctx, tx, ty, Math.max(8, r * progress));
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255, 234, 0, 0.85)';
+  ctx.lineWidth = 2;
+  drawCircle(ctx, tx, ty, Math.max(8, r * progress));
+  ctx.stroke();
+
+  // 4. Exact landing target crosshair & countdown pill
+  ctx.strokeStyle = '#FFFFFF';
+  ctx.lineWidth = 2.5;
+  drawCircle(ctx, tx, ty, 15);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(tx - 21, ty);
+  ctx.lineTo(tx + 21, ty);
+  ctx.moveTo(tx, ty - 21);
+  ctx.lineTo(tx, ty + 21);
+  ctx.stroke();
+
+  const secLeft = Math.max(0.1, (hz.fuseMs || 0) / 1000).toFixed(1);
+  const label = `💣 ${secLeft}s`;
+  ctx.font = '900 11.5px ui-monospace, SFMono-Regular, Menlo, monospace';
+  const tw = ctx.measureText(label).width + 12;
+  ctx.fillStyle = 'rgba(18, 12, 10, 0.86)';
+  drawRoundedRect(ctx, tx - tw / 2, ty + 18, tw, 18, 5);
+  ctx.fill();
+  ctx.strokeStyle = '#FF7043';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.fillStyle = progress > 0.72 ? '#FFEA00' : '#FFAB91';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, tx, ty + 27);
+  ctx.restore();
+}
+
+function drawDynamiteFlightStick(ctx, hz, pulse) {
+  const total = Math.max(1, hz.totalFuseMs || 1450);
+  const progress = clamp(1 - (hz.fuseMs || 0) / total, 0, 1);
+  // Flight hits the target slightly before fuse finishes, then sits ticking on the ground
+  const arcT = clamp(progress / 0.78, 0, 1);
+  const sx = hz.startX ?? hz.targetX;
+  const sy = hz.startY ?? hz.targetY;
+  const curX = sx + (hz.targetX - sx) * arcT;
+  const curY = sy + (hz.targetY - sy) * arcT - Math.sin(arcT * Math.PI) * 110;
+
+  ctx.save();
+  ctx.translate(curX, curY);
+  ctx.rotate(arcT < 1 ? arcT * Math.PI * 3.5 : Math.sin(progress * 28) * 0.25);
+
+  // Triple dynamite bundle
+  ctx.fillStyle = '#D32F2F';
+  drawRoundedRect(ctx, -10, -7, 20, 14, 3);
+  ctx.fill();
+  ctx.strokeStyle = '#1C100D';
+  ctx.lineWidth = 2.2;
+  ctx.stroke();
+  ctx.fillStyle = '#263238';
+  ctx.fillRect(-3, -7, 6, 14);
+
+  // Fuse & bright spark
+  ctx.strokeStyle = '#EFEBE9';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(10, -3);
+  ctx.lineTo(15, -9);
+  ctx.stroke();
+  ctx.fillStyle = pulse > 0.5 || progress > 0.75 ? '#FFEA00' : '#FF5722';
+  drawCircle(ctx, 16, -10, 4.5 + pulse * 1.5);
+  ctx.fill();
+  ctx.restore();
+}
+
 function drawEnemyEntity(ctx, enemy, isLocked, pulse) {
   const ex = enemy.x;
   const ey = enemy.y;
@@ -1214,11 +1383,13 @@ function drawEnemyEntity(ctx, enemy, isLocked, pulse) {
   if (enemy.kind === 'BOSS') {
     drawBossEntity(ctx, enemy, ex, ey, dir, flash, pulse);
   } else if (enemy.kind === 'KAMIKAZE_ZOMBIE') {
-    drawKamikazeEnemy(ctx, ex, ey, dir, sway, flash, pulse, faction);
+    drawKamikazeEnemy(ctx, ex, ey, dir, sway, flash, pulse, faction, enemy);
   } else if (faction === 'ALIEN') {
     drawAlienEnemy(ctx, enemy, ex, ey, dir, sway, flash, pulse);
   } else if (faction === 'VAMPIRE') {
     drawVampireEnemy(ctx, enemy, ex, ey, dir, sway, flash, pulse);
+  } else if (faction === 'ROBOT') {
+    drawRobotEnemy(ctx, enemy, ex, ey, dir, sway, flash, pulse);
   } else {
     drawZombieFactionEnemy(ctx, enemy, ex, ey, dir, sway, flash, pulse);
   }
@@ -1243,7 +1414,7 @@ function drawEnemyEntity(ctx, enemy, isLocked, pulse) {
   }
 }
 
-function drawKamikazeEnemy(ctx, ex, ey, dir, sway, flash, pulse, faction) {
+function drawKamikazeEnemy(ctx, ex, ey, dir, sway, flash, pulse, faction, enemy) {
   // Pulsing red/orange detonation warning ring
   ctx.strokeStyle = `rgba(255, 61, 87, ${(0.5 + 0.45 * pulse).toFixed(2)})`;
   ctx.lineWidth = 2.6;
@@ -1261,6 +1432,10 @@ function drawKamikazeEnemy(ctx, ex, ey, dir, sway, flash, pulse, faction) {
       ctx.drawImage(sprite, -25, -26, 50, 46);
       ctx.restore();
     }
+  } else if (faction === 'ALIEN' && enemy) {
+    drawAlienEnemy(ctx, enemy, ex, ey, dir, sway, flash, pulse);
+  } else if (faction === 'ROBOT' && enemy) {
+    drawRobotEnemy(ctx, enemy, ex, ey, dir, sway, flash, pulse);
   } else {
     const bodyColor = faction === 'ALIEN' ? '#00BFA5' : '#880E4F';
     ctx.fillStyle = flash ? '#FFFFFF' : bodyColor;
@@ -1286,54 +1461,63 @@ function drawKamikazeEnemy(ctx, ex, ey, dir, sway, flash, pulse, faction) {
 
 function drawAlienEnemy(ctx, enemy, ex, ey, dir, sway, flash, pulse) {
   const isBrute = enemy.kind === 'ZOMBIE_BRUTE';
-  const rScale = isBrute ? 1.45 : 1.0;
-  const suitColor =
-    enemy.kind === 'SPITTER_ZOMBIE' ? '#4A148C' :
-    enemy.kind === 'FROST_ZOMBIE' ? '#006064' :
-    enemy.kind === 'HAZMAT_BOMBER' ? '#BF360C' : '#1B5E20';
-  const skinColor =
-    enemy.kind === 'TOXIC_ZOMBIE' ? '#76FF03' :
-    enemy.kind === 'FROST_ZOMBIE' ? '#80DEEA' : '#69F0AE';
+  const rScale = isBrute ? 1.42 : 1.0;
+  const frameIdx = sway >= 0 ? 0 : 1;
+  const bob = Math.sin(enemy.walkPhase * 0.65) * 3;
+  const sprite = getAlienUfoPixelSprite(enemy.kind, frameIdx, flash);
 
-  // Alien bio-aura
-  ctx.fillStyle = `rgba(0, 229, 255, ${(0.16 + 0.1 * pulse).toFixed(2)})`;
-  drawCircle(ctx, ex, ey, 26 * rScale);
-  ctx.fill();
-
-  // Exoskeleton torso
-  ctx.fillStyle = flash ? '#FFFFFF' : suitColor;
-  drawRoundedRect(ctx, ex - 12 * rScale, ey - 8 * rScale, 24 * rScale, 22 * rScale, 8);
-  ctx.fill();
-  ctx.strokeStyle = '#0D1814';
-  ctx.lineWidth = 2.2;
-  ctx.stroke();
-
-  // Bulbous alien cranium + glowing antennae
-  ctx.fillStyle = flash ? '#FFFFFF' : skinColor;
+  // Subtle cyan UFO antigravity glow
+  ctx.fillStyle = `rgba(110, 232, 255, ${(0.18 + 0.12 * pulse).toFixed(2)})`;
   ctx.beginPath();
-  ctx.ellipse(ex, ey - 16 * rScale, 12 * rScale, 10 * rScale, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-
-  ctx.strokeStyle = skinColor;
-  ctx.lineWidth = 2.4;
-  ctx.beginPath();
-  ctx.moveTo(ex - 5, ey - 24 * rScale);
-  ctx.lineTo(ex - 10, ey - 32 * rScale + sway * 0.3);
-  ctx.moveTo(ex + 5, ey - 24 * rScale);
-  ctx.lineTo(ex + 10, ey - 32 * rScale - sway * 0.3);
-  ctx.stroke();
-  ctx.fillStyle = '#00E5FF';
-  drawCircle(ctx, ex - 10, ey - 32 * rScale + sway * 0.3, 2.5);
-  ctx.fill();
-  drawCircle(ctx, ex + 10, ey - 32 * rScale - sway * 0.3, 2.5);
+  ctx.ellipse(ex, ey + 14 * rScale, 20 * rScale, 7 * rScale, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Large dark almond alien eyes
-  ctx.fillStyle = '#0B1612';
-  ctx.beginPath();
-  ctx.ellipse(ex + dir * 4 * rScale, ey - 16 * rScale, 4.2 * rScale, 2.8 * rScale, dir * 0.3, 0, Math.PI * 2);
+  if (sprite) {
+    const w = Math.round(52 * rScale);
+    const h = Math.round(58 * rScale);
+    ctx.save();
+    ctx.translate(ex, ey - 4 + bob);
+    ctx.scale(dir, 1);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(sprite, -w / 2, -h / 2, w, h);
+    ctx.restore();
+  } else {
+    ctx.fillStyle = flash ? '#FFFFFF' : '#2DB55D';
+    drawCircle(ctx, ex, ey - 12 + bob, 14 * rScale);
+    ctx.fill();
+    ctx.fillStyle = flash ? '#FFFFFF' : '#90A0AB';
+    drawRoundedRect(ctx, ex - 18 * rScale, ey + bob, 36 * rScale, 10 * rScale, 5);
+    ctx.fill();
+  }
+}
+
+function drawRobotEnemy(ctx, enemy, ex, ey, dir, sway, flash, pulse) {
+  const isBrute = enemy.kind === 'ZOMBIE_BRUTE';
+  const rScale = isBrute ? 1.42 : 1.0;
+  const frameIdx = sway >= 0 ? 0 : 1;
+  const sprite = getRobotMechPixelSprite(enemy.kind, frameIdx, flash);
+
+  // Crimson/gold reactor glow under mech
+  ctx.fillStyle = `rgba(255, 179, 0, ${(0.16 + 0.12 * pulse).toFixed(2)})`;
+  drawCircle(ctx, ex, ey, 24 * rScale);
   ctx.fill();
+
+  if (sprite) {
+    const w = Math.round(56 * rScale);
+    const h = Math.round(52 * rScale);
+    ctx.save();
+    ctx.translate(ex, ey - 2);
+    ctx.scale(dir, 1);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(sprite, -w / 2, -h / 2, w, h);
+    ctx.restore();
+  } else {
+    ctx.fillStyle = flash ? '#FFFFFF' : '#6E183C';
+    drawRoundedRect(ctx, ex - 14 * rScale, ey - 12 * rScale, 28 * rScale, 26 * rScale, 5);
+    ctx.fill();
+    ctx.fillStyle = '#76FF03';
+    ctx.fillRect(ex - 4 * rScale, ey - 6 * rScale, 8 * rScale, 4 * rScale);
+  }
 }
 
 function drawVampireEnemy(ctx, enemy, ex, ey, dir, sway, flash, pulse) {
@@ -1463,6 +1647,49 @@ function drawBossEntity(ctx, enemy, ex, ey, dir, flash, pulse) {
       drawHeartShape(ctx, ex + Math.cos(a) * 68, ey + Math.sin(a) * 68, 7);
       ctx.fill();
     }
+  } else if (enemy.bossKind === 'ALFRED_NOBEL') {
+    // Inventor Alfred Nobel: heavy lab coat, safety goggles, dynamite bandolier & lit stick
+    ctx.fillStyle = flash ? '#FFFFFF' : '#3E2723';
+    drawRoundedRect(ctx, ex - 32, ey - 22, 64, 48, 14);
+    ctx.fill();
+    ctx.strokeStyle = '#FF7043';
+    ctx.lineWidth = 3.5;
+    drawRoundedRect(ctx, ex - 32, ey - 22, 64, 48, 14);
+    ctx.stroke();
+
+    // Dynamite bandolier belt across torso
+    ctx.fillStyle = '#D32F2F';
+    for (let dx = -18; dx <= 12; dx += 10) {
+      ctx.fillRect(ex + dx, ey - 10, 7, 22);
+      ctx.fillStyle = '#263238';
+      ctx.fillRect(ex + dx, ey - 1, 7, 4);
+      ctx.fillStyle = '#D32F2F';
+    }
+
+    // Head, beard & amber blast goggles
+    ctx.fillStyle = flash ? '#FFFFFF' : '#FFCCBC';
+    drawCircle(ctx, ex, ey - 30, 18);
+    ctx.fill();
+    ctx.fillStyle = flash ? '#FFFFFF' : '#CFD8DC';
+    drawRoundedRect(ctx, ex - 12, ey - 25, 24, 13, 6);
+    ctx.fill();
+    ctx.fillStyle = '#FFB300';
+    ctx.fillRect(ex - 14, ey - 36, 11, 7);
+    ctx.fillRect(ex + 3, ey - 36, 11, 7);
+    ctx.strokeStyle = '#263238';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(ex - 14, ey - 36, 11, 7);
+    ctx.strokeRect(ex + 3, ey - 36, 11, 7);
+
+    // Raised hand holding lit dynamite bundle
+    const hx = ex + dir * 34;
+    const hy = ey - 18;
+    ctx.fillStyle = '#E53935';
+    drawRoundedRect(ctx, hx - 5, hy - 11, 10, 22, 3);
+    ctx.fill();
+    ctx.fillStyle = pulse > 0.5 ? '#FFEA00' : '#FF5722';
+    drawCircle(ctx, hx, hy - 16, 5 + pulse * 2);
+    ctx.fill();
   } else {
     ctx.fillStyle = flash ? '#FFFFFF' : '#2A1F33';
     drawRoundedRect(ctx, ex - 30, ey - 22, 60, 46, 14);
@@ -1709,6 +1936,19 @@ export function renderRadarMap(ctx, width, height, state, fullMap = false) {
     ctx.fillStyle = enemy.bossKind ? BOSS_KINDS[enemy.bossKind].accentColor : COLORS.dangerCrimson;
     const r = enemy.kind === 'BOSS' ? (fullMap ? 8 : 4.5) : (fullMap ? 4 : 2.4);
     drawCircle(ctx, ox + enemy.x * sx, oy + enemy.y * sy, r);
+    ctx.fill();
+  }
+
+  for (const hz of (state.hazards || [])) {
+    const hx = ox + hz.targetX * sx;
+    const hy = oy + hz.targetY * sy;
+    const hr = Math.max(fullMap ? 7 : 4, (hz.radius || 132) * sx);
+    ctx.strokeStyle = '#FF7043';
+    ctx.lineWidth = fullMap ? 2 : 1.3;
+    drawCircle(ctx, hx, hy, hr);
+    ctx.stroke();
+    ctx.fillStyle = '#FFEA00';
+    drawCircle(ctx, hx, hy, fullMap ? 3 : 1.8);
     ctx.fill();
   }
 

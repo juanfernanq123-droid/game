@@ -95,8 +95,9 @@ export class LabModalController {
     const prevScrollTop = this.container.querySelector('.lab-scroll')?.scrollTop || 0;
     const prevPtScrollLeft = this.container.querySelector('.pt-matrix-scroll')?.scrollLeft || 0;
 
+    const isDelta = labType === 'CHEM_CHALLENGE';
     this.container.innerHTML = `
-      <div class="lab-shell" style="border-color: ${labDef.accentColor}">
+      <div class="lab-shell ${isDelta ? 'lab-delta-compact' : ''}" style="border-color: ${labDef.accentColor}">
         <div class="lab-topbar">
           <div class="lab-topbar-title">
             <span class="lab-badge" style="color: ${labDef.accentColor}; border-color: ${labDef.accentColor}">${esc(labDef.code)}</span>
@@ -107,7 +108,7 @@ export class LabModalController {
           </div>
           <button type="button" class="btn-outline" data-action="close-lab">SALIR AL COMBATE</button>
         </div>
-        <div class="lab-scroll">
+        <div class="lab-scroll ${isDelta ? 'lab-delta-scroll' : ''}">
           ${bodyHtml}
         </div>
       </div>
@@ -471,43 +472,65 @@ export class LabModalController {
   _renderChallenge() {
     if (this.chalCompleted) {
       return `
-        <div class="lab-card" style="border-color:#FF5722">
-          <div class="amber-text" style="font-size:1.5rem">🏆 ¡BOTÍN QUÍMICO DESBLOQUEADO!</div>
+        <div class="lab-card challenge-card challenge-done-card" style="border-color:#FF5722">
+          <div class="amber-text" style="font-size:1.35rem;font-weight:900">🏆 ¡BOTÍN QUÍMICO DESBLOQUEADO!</div>
           <p class="muted-copy">Completaste los retos con ${this.chalCorrectCount}/${CHALLENGE_BANK.length} aciertos. Tu personaje recibió cargas de mejora acumuladas, escudo y salud en el campo de batalla.</p>
           <button type="button" class="btn-emerald" data-action="close-lab">VOLVER AL COMBATE</button>
         </div>
       `;
     }
     const q = CHALLENGE_BANK[this.chalIndex];
+    const letters = ['A', 'B', 'C', 'D'];
+    const pipsHtml = CHALLENGE_BANK.map((_, i) => {
+      const cls = i < this.chalIndex ? 'done' : i === this.chalIndex ? 'current' : '';
+      return `<span class="challenge-pip ${cls}"></span>`;
+    }).join('');
+
     const optsHtml = q.options.map((opt, idx) => {
       const answered = this.chalSelectedOption !== null;
       const isCorrect = idx === q.correctIndex;
       const isPicked = idx === this.chalSelectedOption;
       const cls = !answered ? '' : isCorrect ? 'correct' : isPicked ? 'wrong' : '';
-      return `<button type="button" class="challenge-opt ${cls}" data-chal-opt="${idx}" ${answered ? 'disabled' : ''}>${esc(opt)}</button>`;
+      return `
+        <button type="button" class="challenge-opt ${cls}" data-chal-opt="${idx}" ${answered ? 'disabled' : ''}>
+          <span class="challenge-opt-key">${letters[idx] || idx + 1}</span>
+          <span class="challenge-opt-text">${esc(opt)}</span>
+        </button>
+      `;
     }).join('');
 
-    let feedbackHtml = '';
+    let footerHtml = '';
     if (this.chalSelectedOption !== null) {
       const won = this.chalSelectedOption === q.correctIndex;
-      feedbackHtml = `
-        <div class="lab-card ${won ? 'success-card' : 'warn-card'}">
-          <strong class="${won ? 'emerald-text' : 'amber-text'}">${won ? '¡CORRECTO! +400 PTS, Escudo y Salud' : 'REVISIÓN QUÍMICA:'}</strong>
-          <p class="muted-copy">${esc(q.explanation)}</p>
+      footerHtml = `
+        <div class="challenge-footer-row">
+          <div class="challenge-feedback ${won ? 'success' : 'warn'}">
+            <strong class="${won ? 'emerald-text' : 'amber-text'}">${won ? '¡CORRECTO! +400 PTS, Escudo y Salud' : 'REVISIÓN QUÍMICA'}</strong>
+            <span>${esc(q.explanation)}</span>
+          </div>
+          <button type="button" class="btn-amber challenge-next-btn" id="chal-next-btn">${this.chalIndex < CHALLENGE_BANK.length - 1 ? 'SIGUIENTE ▶' : 'FINALIZAR ✓'}</button>
         </div>
-        <button type="button" class="btn-amber" id="chal-next-btn">${this.chalIndex < CHALLENGE_BANK.length - 1 ? 'SIGUIENTE RETO' : 'FINALIZAR DESAFÍO'}</button>
+      `;
+    } else {
+      footerHtml = `
+        <div class="challenge-hint-bar">
+          <span class="muted-label small-label">Selecciona una respuesta para validar y obtener escudo, salud y botín químico.</span>
+        </div>
       `;
     }
 
     return `
-      <div class="lab-card" style="border-color:#FF5722">
-        <div class="row-between">
-          <span class="orange-text small-label">DESAFÍO ESTEQUIMÉTRICO ${this.chalIndex + 1}/${CHALLENGE_BANK.length}</span>
-          <span class="emerald-text small-label">ACIERTOS: ${this.chalCorrectCount}</span>
+      <div class="lab-card challenge-card" style="border-color:#FF5722">
+        <div class="row-between challenge-head-row">
+          <div class="row-gap">
+            <span class="orange-text small-label">RETO ${this.chalIndex + 1}/${CHALLENGE_BANK.length}</span>
+            <div class="challenge-pips">${pipsHtml}</div>
+          </div>
+          <span class="emerald-text small-label">ACIERTOS: ${this.chalCorrectCount}/${CHALLENGE_BANK.length}</span>
         </div>
         <div class="challenge-prompt">${esc(q.prompt)}</div>
         <div class="challenge-opts">${optsHtml}</div>
-        ${feedbackHtml}
+        ${footerHtml}
       </div>
     `;
   }

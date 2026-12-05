@@ -51,7 +51,7 @@
             </div>
 
             <div class="hud-quick-buttons">
-              <button type="button" id="btn-hud-hero" class="hud-pill-btn cyan">🧬 <span id="hud-hero-label">COMANDO (1/5)</span></button>
+              <button type="button" id="btn-hud-hero" class="hud-pill-btn cyan">🧬 <span id="hud-hero-label">COMANDO (1/6)</span></button>
               <button type="button" id="btn-hud-coop" class="hud-pill-btn amber">👥 <span id="hud-coop-label">CO-OP</span></button>
               <button type="button" id="btn-hud-ranking" class="hud-pill-btn emerald">🏆 RANK (<span id="hud-rank-count">0</span>)</button>
               <button type="button" id="btn-hud-settings" class="hud-pill-btn">⚙ AJUSTES</button>
@@ -129,15 +129,19 @@
               <h1 class="brand-title">METALCHEM</h1>
               <div id="briefing-tier-label" class="emerald-text small-label">Nivel 1 (Z 1–20) • Vence a Dalton para ampliar</div>
               <div id="cloud-status-row" class="cloud-status-row">
-                <span id="cloud-status-badge" class="small-label muted-label">Modo Local</span>
-                <button type="button" id="btn-google-signin" class="btn-outline small hidden">Iniciar con Google</button>
+                <img id="cloud-user-avatar" class="user-avatar hidden" alt="Avatar Google" referrerpolicy="no-referrer" />
+                <span id="cloud-status-badge" class="small-label muted-label">Conectando con Google...</span>
+                <button type="button" id="btn-google-signin" class="btn-outline cyan small hidden">Iniciar con Google</button>
               </div>
             </div>
           </div>
           <div class="briefing-right">
+            <div id="briefing-auth-warning" class="auth-warning-box hidden">
+              ⚠ Inicia sesión con Google para guardar tu progreso (oleada, puntos, logros y elementos) entre Web y APK y entrar al ranking global.
+            </div>
             <div id="briefing-saved-box" class="saved-box hidden"></div>
             <p id="briefing-desc" class="muted-copy briefing-summary">
-              Resiste hordas (Zombies → Aliens → Vampiros), recoge elementos químicos y derrota a Dalton (Ol. 10), Schrödinger (Ol. 20), Bohr (Ol. 30) y Profe Fer (Ol. 40).
+              Resiste hordas (Zombies → Aliens → Vampiros → Robots), recoge elementos químicos y derrota a Dalton (Ol. 10), Schrödinger (Ol. 20), Bohr (Ol. 30), Alfred Nobel (Ol. 40) y Profe Fer (Ol. 50).
             </p>
             <div class="briefing-section-card">
               <div class="amber-text small-label">DISPOSITIVO Y CÁMARA</div>
@@ -336,11 +340,11 @@
                 <div class="lab-card">
                   <div class="row-between">
                     <div>
-                      <div class="emerald-text small-label">CUENTA Y SINCRONIZACIÓN</div>
-                      <div id="settings-account-label" class="muted-copy">Modo Local</div>
+                      <div class="emerald-text small-label">CUENTA GOOGLE Y NUBE</div>
+                      <div id="settings-account-label" class="muted-copy">Sin sesión de Google</div>
                     </div>
                     <div class="row-gap">
-                      <button type="button" id="btn-settings-google-signin" class="btn-outline cyan small hidden">Google Sign-In</button>
+                      <button type="button" id="btn-settings-google-signin" class="btn-outline cyan small hidden">Iniciar con Google</button>
                       <button type="button" id="btn-settings-signout" class="btn-outline crimson small hidden">Cerrar sesión</button>
                     </div>
                   </div>
@@ -372,23 +376,32 @@
           <div id="ranking-coop-notice" class="lab-card warn-card hidden">
             👥 Estás en una sala Co-op: el ranking global no registra muertes ni puntaje en multijugador. Juega en solitario para subir en el ranking.
           </div>
-          <div class="ranking-columns">
+          <div id="ranking-auth-gate" class="ranking-auth-gate hidden">
+            <div class="amber-text small-label">🔒 INICIO DE SESIÓN OBLIGATORIO</div>
+            <h3 class="ranking-gate-title">Inicia sesión con tu cuenta de Google</h3>
+            <p class="muted-copy center-text" style="max-width:460px">
+              El modo invitado local ha sido deshabilitado. Inicia sesión con Google para guardar tu partida en la nube entre navegador Web y Android APK, y competir en el Ranking Global en tiempo real.
+            </p>
+            <button type="button" id="btn-ranking-google-signin" class="btn-emerald">🔐 INICIAR SESIÓN CON GOOGLE</button>
+            <div id="ranking-auth-error" class="small-label crimson-text hidden"></div>
+          </div>
+          <div id="ranking-columns" class="ranking-columns">
             <div class="ranking-profile-col">
               <div class="amber-text small-label">MI PERFIL EN EL RANKING</div>
               <p class="muted-copy">
-                Cada jugador tiene 1 registro automático. Tu puntaje de zombies se actualiza en tiempo real al derrotarlos; aquí solo puedes cambiar tu nombre.
+                Tu cuenta de Google tiene 1 registro en el ranking global ordenado por puntaje (Web y APK comparten la misma tabla en tiempo real).
               </p>
-              <input id="ranking-name-input" class="tactical-input" type="text" maxlength="40" placeholder="Tu nombre (Ej: Marco Rossi)" autocomplete="off" />
+              <input id="ranking-name-input" class="tactical-input" type="text" maxlength="60" placeholder="Tu nombre visible en el ranking" autocomplete="off" />
               <div class="lab-card" style="border-color:#00E5FF">
-                <div class="cyan-text small-label">ZOMBIES VENCIDOS (SINCRONIZACIÓN EN VIVO)</div>
-                <strong id="ranking-my-kills" class="emerald-text" style="font-size:1.35rem">0 zombies</strong>
-                <div id="ranking-my-meta" class="muted-label small-label">Oleada 1 • 0 pts • 0/118 elem</div>
+                <div class="cyan-text small-label">PUNTAJE GLOBAL (SINCRONIZACIÓN EN VIVO)</div>
+                <strong id="ranking-my-kills" class="emerald-text" style="font-size:1.35rem">0 pts</strong>
+                <div id="ranking-my-meta" class="muted-label small-label">0 zombies • Oleada 1 • 0/118 elem</div>
               </div>
               <button type="button" id="btn-ranking-rename" class="btn-emerald full">ACTUALIZAR NOMBRE</button>
               <div id="ranking-status-msg" class="small-label"></div>
             </div>
             <div class="ranking-list-col">
-              <div id="ranking-list-title" class="cyan-text small-label">TOP GLOBAL EN TIEMPO REAL (0)</div>
+              <div id="ranking-list-title" class="cyan-text small-label">TOP GLOBAL POR PUNTAJE (0)</div>
               <div id="ranking-list-scroll" class="ranking-list-scroll"></div>
             </div>
           </div>

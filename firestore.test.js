@@ -40,31 +40,42 @@ beforeEach(async () => {
   }
 });
 
-test("Unauthenticated user cannot read or write ranking, records, or progress", async () => {
+test("Unauthenticated user cannot read or write leaderboard or users/{uid} progress", async () => {
   const unauthDb = testEnv.unauthenticatedContext().firestore();
   await assertFails(
-    unauthDb.collection("ranking").where("zombiesKilled", ">=", 0).orderBy("zombiesKilled", "desc").get()
+    unauthDb.collection("leaderboard").where("score", ">=", 0).orderBy("score", "desc").get()
   );
-  await assertFails(unauthDb.collection("users").doc(ALICE_UID).collection("zombie_records").get());
-  await assertFails(unauthDb.collection("users").doc(ALICE_UID).collection("progress").doc("current").get());
+  await assertFails(unauthDb.collection("leaderboard").doc(ALICE_UID).get());
+  await assertFails(unauthDb.collection("users").doc(ALICE_UID).get());
+  await assertFails(unauthDb.collection("users").get());
+  await assertFails(
+    unauthDb.collection("leaderboard").doc(ALICE_UID).set({
+      uid: ALICE_UID,
+      displayName: "Anon",
+      photoURL: null,
+      score: 9999,
+      createdAt: new Date(Date.now() - 1000),
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
 });
 
-test("Global ranking: all signed-in players can read, each owns one entry, no deletes, rename & upward sync work", async () => {
+test("Global leaderboard/{uid}: signed-in players read sorted by score, own one entry, no deletes, score never decreases", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
   const created = new Date(Date.now() - 5000);
 
-  const aliceRankRef = aliceDb.collection("ranking").doc(ALICE_UID);
-  const bobRankRef = bobDb.collection("ranking").doc(BOB_UID);
+  const aliceRef = aliceDb.collection("leaderboard").doc(ALICE_UID);
+  const bobRef = bobDb.collection("leaderboard").doc(BOB_UID);
 
-  // Alice and Bob each create their single ranking doc
   await assertSucceeds(
-    aliceRankRef.set({
-      userId: ALICE_UID,
-      playerName: "Marco",
+    aliceRef.set({
+      uid: ALICE_UID,
+      displayName: "Marco Rossi",
+      photoURL: "https://example.com/marco.png",
+      score: 1400,
       zombiesKilled: 12,
       waveReached: 2,
-      score: 1400,
       elementsUnlocked: 3,
       createdAt: created,
       updatedAt: created,
@@ -72,83 +83,97 @@ test("Global ranking: all signed-in players can read, each owns one entry, no de
   );
 
   await assertSucceeds(
-    bobRankRef.set({
-      userId: BOB_UID,
-      playerName: "Fio",
+    bobRef.set({
+      uid: BOB_UID,
+      displayName: "Fio Germi",
+      photoURL: null,
+      score: 1100,
       zombiesKilled: 10,
       waveReached: 2,
-      score: 1100,
       elementsUnlocked: 2,
       createdAt: created,
       updatedAt: created,
     })
   );
 
-  // Bob automatically surpasses Alice at 13 kills
+  // Bob surpasses Alice in score
   await assertSucceeds(
-    bobRankRef.update({
-      zombiesKilled: 13,
+    bobRef.update({
+      score: 2650,
+      zombiesKilled: 18,
       waveReached: 3,
-      score: 1650,
       elementsUnlocked: 4,
       updatedAt: new Date(Date.now() - 500),
     })
   );
 
-  // Bob renames only his own playerName
+  // Bob renames his displayName
   await assertSucceeds(
-    bobRankRef.update({
-      playerName: "Fio Germi",
+    bobRef.update({
+      displayName: "Fio Pro",
       updatedAt: new Date(Date.now() - 400),
     })
   );
 
-  // Alice can read the shared global ranking
-  await assertSucceeds(
-    aliceDb.collection("ranking").where("zombiesKilled", ">=", 0).orderBy("zombiesKilled", "desc").get()
+  // Signed-in Alice queries leaderboard ordered by score desc
+  const snap = await assertSucceeds(
+    aliceDb.collection("leaderboard").where("score", ">=", 0).orderBy("score", "desc").get()
   );
+  if (snap.docs[0].id !== BOB_UID) {
+    throw new Error("Expected Bob at rank #1 by score");
+  }
 
-  // Cannot decrease zombiesKilled
+  // Unfiltered leaderboard query must fail (rules are not filters)
+  await assertFails(aliceDb.collection("leaderboard").get());
+
+  // Cannot decrease score
   await assertFails(
-    bobRankRef.update({
-      zombiesKilled: 5,
+    bobRef.update({
+      score: 500,
       updatedAt: new Date(Date.now() - 300),
     })
   );
 
-  // Nobody can delete ranking entries (not even owner)
-  await assertFails(aliceRankRef.delete());
-  await assertFails(bobRankRef.delete());
-
-  // Alice cannot write or rename Bob's ranking entry or create a second doc with arbitrary ID
+  // Future timestamp tampering rejected
   await assertFails(
-    aliceDb.collection("ranking").doc(BOB_UID).update({
-      playerName: "Hijacked",
+    bobRef.update({
+      score: 3000,
+      updatedAt: new Date(Date.now() + 60000),
+    })
+  );
+
+  // Nobody can delete leaderboard entries
+  await assertFails(aliceRef.delete());
+  await assertFails(bobRef.delete());
+
+  // Cross-user tampering & duplicate doc rejected
+  await assertFails(
+    aliceDb.collection("leaderboard").doc(BOB_UID).update({
+      displayName: "Hijacked",
       updatedAt: new Date(Date.now() - 200),
     })
   );
   await assertFails(
-    aliceDb.collection("ranking").doc("alice_second_entry").set({
-      userId: ALICE_UID,
-      playerName: "Alt",
-      zombiesKilled: 99,
-      waveReached: 5,
-      score: 9900,
-      elementsUnlocked: 10,
+    aliceDb.collection("leaderboard").doc("alice_alt").set({
+      uid: ALICE_UID,
+      displayName: "Alt",
+      score: 99999,
       createdAt: created,
       updatedAt: created,
     })
   );
 });
 
-test("Authenticated owner can save and restore cloud player progress including unlockedBossHeroes", async () => {
+test("Authenticated owner saves and restores progress directly under users/{uid} across Web and APK", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  const progressRef = aliceDb.collection("users").doc(ALICE_UID).collection("progress").doc("current");
+  const progressRef = aliceDb.collection("users").doc(ALICE_UID);
   const now = new Date(Date.now() - 2000);
 
   await assertSucceeds(
     progressRef.set({
-      userId: ALICE_UID,
+      uid: ALICE_UID,
+      displayName: "Marco Rossi",
+      photoURL: "https://example.com/marco.png",
       collectedElements: ["H", "O", "C"],
       currentWave: 11,
       bossesDefeatedCount: 1,
@@ -159,10 +184,13 @@ test("Authenticated owner can save and restore cloud player progress including u
       nextUpgradeKillsTarget: 110,
       speedMultiplier: 1.05,
       damageMultiplier: 1.15,
-      fireRateMultiplier: 1.0,
+      fireRateMultiplier: 0.9,
       luckBonus: 0.02,
       bonusMaxHp: 10,
       shield: 15,
+      bulletSizeMultiplier: 1.2,
+      multiShotCount: 2,
+      pierceChance: 0.15,
       acquiredUpgrades: ["COMUN|SPEED|Botas Tácticas|+5% VEL|+5% Velocidad de movimiento"],
       unlockedBossHeroes: ["DALTON"],
       activeHero: "DALTON",
@@ -172,34 +200,32 @@ test("Authenticated owner can save and restore cloud player progress including u
 
   await assertSucceeds(progressRef.get());
 
-  // Cannot write to arbitrary progress doc ID
+  // Partial merge/update succeeds
+  await assertSucceeds(
+    progressRef.set(
+      {
+        uid: ALICE_UID,
+        currentWave: 12,
+        score: 7200,
+        updatedAt: new Date(Date.now() - 1000),
+      },
+      { merge: true }
+    )
+  );
+
+  // Ghost field rejected
   await assertFails(
-    aliceDb.collection("users").doc(ALICE_UID).collection("progress").doc("other").set({
-      userId: ALICE_UID,
-      collectedElements: [],
-      currentWave: 1,
-      bossesDefeatedCount: 0,
-      lastClearedBossWave: 0,
-      score: 0,
-      enemiesDefeated: 0,
-      upgradeTier: 0,
-      nextUpgradeKillsTarget: 12,
-      speedMultiplier: 1.0,
-      damageMultiplier: 1.0,
-      fireRateMultiplier: 1.0,
-      luckBonus: 0.0,
-      bonusMaxHp: 0,
-      shield: 0,
-      acquiredUpgrades: [],
-      updatedAt: now,
+    progressRef.update({
+      isAdmin: true,
+      updatedAt: new Date(Date.now() - 500),
     })
   );
 });
 
-test("Cross-user access on personal progress is strictly denied", async () => {
+test("Cross-user access on users/{uid} progress is strictly denied", async () => {
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
-    await ctx.firestore().collection("users").doc(BOB_UID).collection("progress").doc("current").set({
-      userId: BOB_UID,
+    await ctx.firestore().collection("users").doc(BOB_UID).set({
+      uid: BOB_UID,
       collectedElements: ["H"],
       currentWave: 4,
       bossesDefeatedCount: 0,
@@ -220,7 +246,29 @@ test("Cross-user access on personal progress is strictly denied", async () => {
   });
 
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  await assertFails(aliceDb.collection("users").doc(BOB_UID).collection("progress").doc("current").get());
+  await assertFails(aliceDb.collection("users").doc(BOB_UID).get());
+  await assertFails(aliceDb.collection("users").get());
+  await assertFails(
+    aliceDb.collection("users").doc(BOB_UID).set({
+      uid: ALICE_UID,
+      collectedElements: [],
+      currentWave: 1,
+      bossesDefeatedCount: 0,
+      lastClearedBossWave: 0,
+      score: 0,
+      enemiesDefeated: 0,
+      upgradeTier: 0,
+      nextUpgradeKillsTarget: 12,
+      speedMultiplier: 1.0,
+      damageMultiplier: 1.0,
+      fireRateMultiplier: 1.0,
+      luckBonus: 0.0,
+      bonusMaxHp: 0,
+      shield: 0,
+      acquiredUpgrades: [],
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
 });
 
 test("Co-op rooms: host owns room state, guests join and write only their own player state", async () => {
@@ -232,7 +280,6 @@ test("Co-op rooms: host owns room state, guests join and write only their own pl
 
   await assertFails(unauthDb.collection("coop_rooms").doc(roomCode).get());
 
-  // Alice creates the room as host in LOBBY state
   await assertSucceeds(
     aliceDb.collection("coop_rooms").doc(roomCode).set({
       roomCode,
@@ -246,11 +293,15 @@ test("Co-op rooms: host owns room state, guests join and write only their own pl
       enemiesDefeated: 0,
       score: 0,
       worldTick: 1,
+      teamUpgradeRound: 0,
+      coopUpgradePaused: false,
+      coopWaitingNames: [],
       collectedElements: [],
       unlockedBossHeroes: [],
       bannerAnnouncement: "",
       enemiesJson: "[]",
       projectilesJson: "[]",
+      hazardsJson: "[]",
       pickupsJson: "[]",
       explosionsJson: "[]",
       createdAt: now,
@@ -258,7 +309,6 @@ test("Co-op rooms: host owns room state, guests join and write only their own pl
     })
   );
 
-  // Bob can read room and write his own player doc
   await assertSucceeds(bobDb.collection("coop_rooms").doc(roomCode).get());
   await assertSucceeds(
     bobDb.collection("coop_rooms").doc(roomCode).collection("players").doc(BOB_UID).set({
@@ -283,13 +333,14 @@ test("Co-op rooms: host owns room state, guests join and write only their own pl
       kills: 0,
       alive: true,
       ready: true,
+      awaitingUpgrade: false,
+      pendingUpgradeCount: 0,
       pendingShotsJson: "[]",
       claimPickupIdsJson: "[]",
       updatedAt: now,
     })
   );
 
-  // Bob CANNOT overwrite Alice's room world state or Alice's player doc
   await assertFails(
     bobDb.collection("coop_rooms").doc(roomCode).update({
       waveNumber: 99,
@@ -303,4 +354,3 @@ test("Co-op rooms: host owns room state, guests join and write only their own pl
     })
   );
 });
-

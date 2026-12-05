@@ -10,12 +10,14 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.Exclude
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.ServerTimestamp
+import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -31,20 +33,31 @@ import org.json.JSONObject
 @IgnoreExtraProperties
 data class ZombieRecord(
   @DocumentId val id: String = "",
-  val userId: String = "",
-  val playerName: String = "",
+  val uid: String = "",
+  val displayName: String = "",
+  val photoURL: String? = null,
+  val score: Long = 0L,
   val zombiesKilled: Long = 0L,
   val waveReached: Long = 1L,
-  val score: Long = 0L,
   val elementsUnlocked: Long = 0L,
   @ServerTimestamp val createdAt: Timestamp? = null,
   @ServerTimestamp val updatedAt: Timestamp? = null,
-)
+) {
+  @get:Exclude
+  val userId: String
+    get() = uid.ifEmpty { id }
+
+  @get:Exclude
+  val playerName: String
+    get() = displayName.ifEmpty { "Soldado" }
+}
 
 @Keep
 @IgnoreExtraProperties
 data class PlayerCloudProgress(
-  val userId: String = "",
+  val uid: String = "",
+  val displayName: String? = null,
+  val photoURL: String? = null,
   val collectedElements: List<String> = emptyList(),
   val currentWave: Long = 1L,
   val bossesDefeatedCount: Long = 0L,
@@ -63,7 +76,11 @@ data class PlayerCloudProgress(
   val unlockedBossHeroes: List<String> = emptyList(),
   val activeHero: String = "COMMANDO",
   @ServerTimestamp val updatedAt: Timestamp? = null,
-)
+) {
+  @get:Exclude
+  val userId: String
+    get() = uid
+}
 
 enum class OperationType(val value: String) {
   CREATE("create"),
@@ -127,45 +144,19 @@ class FirestoreZombieRepository(
       ?: throw IllegalStateException("Debes iniciar sesión con Google para guardar en la nube.")
   }
 
-  fun observeRecords(userId: String): Flow<List<ZombieRecord>> = flow {
-    val uid = requireUserId()
-    check(uid == userId) { "La sesión cambió; evitando consulta cruzada." }
-    val path = "users/$uid/zombie_records"
-    emitAll(
-      db.collection("users")
-        .document(uid)
-        .collection("zombie_records")
-        .orderBy("zombiesKilled", Query.Direction.DESCENDING)
-        .snapshots()
-        .map { snapshot ->
-          snapshot.toObjects(
-            ZombieRecord::class.java,
-            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
-          )
-        }
-        .catch { error ->
-          val firestoreError = generateSequence(error) { it.cause }
-            .filterIsInstance<FirebaseFirestoreException>()
-            .firstOrNull()
-          if (firestoreError == null && error is CancellationException) throw error
-          val exceptionToLog = firestoreError ?: (error as? Exception)
-          if (exceptionToLog != null && auth.currentUser?.uid == uid) {
-            handleFirestoreError(exceptionToLog, OperationType.LIST, path)
-          }
-          throw error
-        },
-    )
+  private fun sanitizedPhotoUrl(): String? {
+    val raw = auth.currentUser?.photoUrl?.toString()?.trim().orEmpty()
+    if (raw.length > 500) return null
+    return if (raw.startsWith("https://") || raw.startsWith("http://")) raw else null
   }
 
   suspend fun loadPlayerProgress(userId: String): Result<PlayerCloudProgress?> {
-    val docPath = "users/$userId/progress/current"
+    val docPath = "users/$userId"
     return try {
       val uid = requireUserId()
       check(uid == userId) { "La sesión cambió; evitando lectura cruzada." }
       val snapshot = db.collection("users")
         .document(uid)
-        .collection("progress")
-        .document("current")
         .get()
         .await()
       val progress = if (snapshot.exists()) {
@@ -187,11 +178,11 @@ class FirestoreZombieRepository(
 
   fun observeGlobalRanking(): Flow<List<ZombieRecord>> = flow {
     requireUserId()
-    val path = "ranking"
+    val path = "leaderboard"
     emitAll(
-      db.collection("ranking")
-        .whereGreaterThanOrEqualTo("zombiesKilled", 0L)
-        .orderBy("zombiesKilled", Query.Direction.DESCENDING)
+      db.collection("leaderboard")
+        .whereGreaterThanOrEqualTo("score", 0L)
+        .orderBy("score", Query.Direction.DESCENDING)
         .limit(100L)
         .snapshots()
         .map { snapshot ->
@@ -222,28 +213,33 @@ class FirestoreZombieRepository(
     score: Int,
     elementsUnlocked: Int,
   ): Result<Unit> {
-    val docPath = "ranking/$userId"
+    val docPath = "leaderboard/$userId"
     return try {
       val uid = requireUserId()
       check(uid == userId) { "La sesión cambió; operación cancelada." }
-      val cleanFallback = fallbackPlayerName.trim().take(40).ifEmpty { "Soldado ${uid.take(5)}" }
+      val cleanFallback = fallbackPlayerName.trim().take(60).ifEmpty {
+        auth.currentUser?.displayName?.trim()?.take(60)?.ifEmpty { null }
+          ?: "Soldado ${uid.take(5)}"
+      }
+      val photoUrl = sanitizedPhotoUrl()
       val clampedKills = zombiesKilled.coerceIn(0, 1_000_000).toLong()
       val clampedWave = waveReached.coerceIn(1, 10_000).toLong()
       val clampedScore = score.coerceIn(0, 100_000_000).toLong()
       val clampedElem = elementsUnlocked.coerceIn(0, 118).toLong()
 
-      val docRef = db.collection("ranking").document(uid)
+      val docRef = db.collection("leaderboard").document(uid)
       db.runTransaction { tx ->
         val snap = tx.get(docRef)
         if (!snap.exists()) {
           tx.set(
             docRef,
             mapOf(
-              "userId" to uid,
-              "playerName" to cleanFallback,
+              "uid" to uid,
+              "displayName" to cleanFallback,
+              "photoURL" to photoUrl,
+              "score" to clampedScore,
               "zombiesKilled" to clampedKills,
               "waveReached" to clampedWave,
-              "score" to clampedScore,
               "elementsUnlocked" to clampedElem,
               "createdAt" to FieldValue.serverTimestamp(),
               "updatedAt" to FieldValue.serverTimestamp(),
@@ -262,9 +258,10 @@ class FirestoreZombieRepository(
             tx.update(
               docRef,
               mapOf(
+                "photoURL" to (photoUrl ?: snap.getString("photoURL")),
+                "score" to nextScore,
                 "zombiesKilled" to nextKills,
                 "waveReached" to nextWave,
-                "score" to nextScore,
                 "elementsUnlocked" to nextElem,
                 "updatedAt" to FieldValue.serverTimestamp(),
               ),
@@ -290,25 +287,27 @@ class FirestoreZombieRepository(
     score: Int,
     elementsUnlocked: Int,
   ): Result<Unit> {
-    val docPath = "ranking/$userId"
+    val docPath = "leaderboard/$userId"
     return try {
       val uid = requireUserId()
       check(uid == userId) { "La sesión cambió; operación cancelada." }
-      val cleanName = newName.trim().take(40)
-      require(cleanName.isNotEmpty()) { "Escribe un nombre válido (1 a 40 caracteres)." }
+      val cleanName = newName.trim().take(60)
+      require(cleanName.isNotEmpty()) { "Escribe un nombre válido (1 a 60 caracteres)." }
+      val photoUrl = sanitizedPhotoUrl()
 
-      val docRef = db.collection("ranking").document(uid)
+      val docRef = db.collection("leaderboard").document(uid)
       db.runTransaction { tx ->
         val snap = tx.get(docRef)
         if (!snap.exists()) {
           tx.set(
             docRef,
             mapOf(
-              "userId" to uid,
-              "playerName" to cleanName,
+              "uid" to uid,
+              "displayName" to cleanName,
+              "photoURL" to photoUrl,
+              "score" to score.coerceIn(0, 100_000_000).toLong(),
               "zombiesKilled" to zombiesKilled.coerceIn(0, 1_000_000).toLong(),
               "waveReached" to waveReached.coerceIn(1, 10_000).toLong(),
-              "score" to score.coerceIn(0, 100_000_000).toLong(),
               "elementsUnlocked" to elementsUnlocked.coerceIn(0, 118).toLong(),
               "createdAt" to FieldValue.serverTimestamp(),
               "updatedAt" to FieldValue.serverTimestamp(),
@@ -318,7 +317,8 @@ class FirestoreZombieRepository(
           tx.update(
             docRef,
             mapOf(
-              "playerName" to cleanName,
+              "displayName" to cleanName,
+              "photoURL" to (photoUrl ?: snap.getString("photoURL")),
               "updatedAt" to FieldValue.serverTimestamp(),
             ),
           )
@@ -354,12 +354,16 @@ class FirestoreZombieRepository(
     unlockedBossHeroes: List<String>,
     activeHero: String,
   ): Result<Unit> {
-    val docPath = "users/$userId/progress/current"
+    val docPath = "users/$userId"
     return try {
       val uid = requireUserId()
       check(uid == userId) { "La sesión cambió; operación cancelada." }
+      val displayName = auth.currentUser?.displayName?.trim()?.take(60)
+      val photoUrl = sanitizedPhotoUrl()
       val payload = mapOf(
-        "userId" to uid,
+        "uid" to uid,
+        "displayName" to displayName,
+        "photoURL" to photoUrl,
         "collectedElements" to collectedElements.distinct().take(118),
         "currentWave" to currentWave.coerceIn(1, 10_000).toLong(),
         "bossesDefeatedCount" to bossesDefeatedCount.coerceIn(0, 1_000).toLong(),
@@ -369,11 +373,11 @@ class FirestoreZombieRepository(
         "upgradeTier" to upgradeTier.coerceIn(0, 500).toLong(),
         "nextUpgradeKillsTarget" to nextUpgradeKillsTarget.coerceIn(1, 1_000_000).toLong(),
         "speedMultiplier" to speedMultiplier.coerceIn(1.0, 2.5),
-        "damageMultiplier" to damageMultiplier.coerceIn(1.0, 3.0),
-        "fireRateMultiplier" to fireRateMultiplier.coerceIn(1.0, 2.5),
+        "damageMultiplier" to damageMultiplier.coerceIn(0.5, 3.0),
+        "fireRateMultiplier" to fireRateMultiplier.coerceIn(0.4, 2.5),
         "luckBonus" to luckBonus.coerceIn(0.0, 0.65),
         "bonusMaxHp" to bonusMaxHp.coerceIn(0, 500).toLong(),
-        "shield" to shield.coerceIn(0, 100).toLong(),
+        "shield" to shield.coerceIn(0, 120).toLong(),
         "acquiredUpgrades" to acquiredUpgrades.take(200),
         "unlockedBossHeroes" to unlockedBossHeroes.distinct().take(10),
         "activeHero" to activeHero.take(32).ifEmpty { "COMMANDO" },
@@ -381,66 +385,13 @@ class FirestoreZombieRepository(
       )
       db.collection("users")
         .document(uid)
-        .collection("progress")
-        .document("current")
-        .set(payload)
+        .set(payload, SetOptions.merge())
         .await()
       Result.success(Unit)
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
       handleFirestoreError(e, OperationType.WRITE, docPath)
-      Result.failure(e)
-    }
-  }
-
-  suspend fun registerScore(
-    userId: String,
-    playerName: String,
-    zombiesKilled: Int,
-    waveReached: Int,
-    score: Int,
-    elementsUnlocked: Int,
-  ): Result<Unit> {
-    var docPath = "users/$userId/zombie_records"
-    return try {
-      val uid = requireUserId()
-      check(uid == userId) { "La sesión cambió; operación cancelada." }
-      val cleanName = playerName.trim().take(40).ifEmpty { "Soldado Anónimo" }
-      val docRef = db.collection("users").document(uid).collection("zombie_records").document()
-      docPath = docRef.path
-      val payload = mapOf(
-        "userId" to uid,
-        "playerName" to cleanName,
-        "zombiesKilled" to zombiesKilled.coerceIn(0, 1_000_000).toLong(),
-        "waveReached" to waveReached.coerceIn(1, 10_000).toLong(),
-        "score" to score.coerceIn(0, 100_000_000).toLong(),
-        "elementsUnlocked" to elementsUnlocked.coerceIn(0, 118).toLong(),
-        "createdAt" to FieldValue.serverTimestamp(),
-        "updatedAt" to FieldValue.serverTimestamp(),
-      )
-      docRef.set(payload).await()
-      Result.success(Unit)
-    } catch (e: CancellationException) {
-      throw e
-    } catch (e: Exception) {
-      handleFirestoreError(e, OperationType.CREATE, docPath)
-      Result.failure(e)
-    }
-  }
-
-  suspend fun deleteRecord(userId: String, recordId: String): Result<Unit> {
-    val docPath = "users/$userId/zombie_records/$recordId"
-    return try {
-      val uid = requireUserId()
-      check(uid == userId) { "La sesión cambió; operación cancelada." }
-      require(recordId.isNotBlank()) { "El ID del registro no puede estar vacío." }
-      db.collection("users").document(uid).collection("zombie_records").document(recordId).delete().await()
-      Result.success(Unit)
-    } catch (e: CancellationException) {
-      throw e
-    } catch (e: Exception) {
-      handleFirestoreError(e, OperationType.DELETE, docPath)
       Result.failure(e)
     }
   }

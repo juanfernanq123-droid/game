@@ -171,12 +171,14 @@ export const ENEMY_FACTIONS = {
   ZOMBIE: { id: 'ZOMBIE', label: 'Horda Zombie' },
   ALIEN: { id: 'ALIEN', label: 'Invasión Alienígena' },
   VAMPIRE: { id: 'VAMPIRE', label: 'Legión Vampírica' },
+  ROBOT: { id: 'ROBOT', label: 'Legión Robótica' },
 };
 
 export function factionForBossCount(bossesDefeatedCount) {
   if (bossesDefeatedCount <= 0) return 'ZOMBIE';
   if (bossesDefeatedCount < 3) return 'ALIEN';
-  return 'VAMPIRE';
+  if (bossesDefeatedCount === 3) return 'VAMPIRE';
+  return 'ROBOT';
 }
 
 export const BOSS_KINDS = {
@@ -207,6 +209,15 @@ export const BOSS_KINDS = {
     accentColor: '#FFB300',
     isFinal: false,
   },
+  ALFRED_NOBEL: {
+    id: 'ALFRED_NOBEL',
+    displayName: 'JEFE ALFRED NOBEL',
+    abilityLabel: 'Dinamita Telegráfica (marca punto de caída y distancia)',
+    maxHp: 4500,
+    speed: 112,
+    accentColor: '#FF7043',
+    isFinal: false,
+  },
   PROFE_FER: {
     id: 'PROFE_FER',
     displayName: 'Profe Fer',
@@ -218,7 +229,7 @@ export const BOSS_KINDS = {
   },
 };
 
-export const MID_BOSS_ORDER = ['DALTON', 'SCHRODINGER', 'BOHR'];
+export const MID_BOSS_ORDER = ['DALTON', 'SCHRODINGER', 'BOHR', 'ALFRED_NOBEL'];
 export const FINAL_BOSS_ID = 'PROFE_FER';
 export const BOSS_ORDER = [...MID_BOSS_ORDER, FINAL_BOSS_ID];
 
@@ -240,8 +251,9 @@ export function bossTierDescription(bossesDefeatedCount) {
   if (bossesDefeatedCount <= 0) return 'Fase Zombie • Nivel 1 (Z 1–20) • Jefe: Dalton';
   if (bossesDefeatedCount === 1) return 'Fase Alien • Nivel 2 (Z 1–54) • Jefe: Schrödinger';
   if (bossesDefeatedCount === 2) return 'Fase Alien • Nivel 3 (Z 1–86) • Jefe: Bohr';
-  if (bossesDefeatedCount === 3) return 'Fase Vampiro • Z 1–118 • Jefe Final: Profe Fer';
-  return 'Fase Vampiro • Z 1–118 • ¡Profe Fer derrotado!';
+  if (bossesDefeatedCount === 3) return 'Fase Vampiro • Z 1–118 • Jefe: Alfred Nobel';
+  if (bossesDefeatedCount === 4) return 'Fase Robot • Z 1–118 • Jefe Final: Profe Fer';
+  return 'Fase Robot • Z 1–118 • ¡Profe Fer derrotado!';
 }
 
 export const PLAYABLE_HEROES = {
@@ -277,6 +289,14 @@ export const PLAYABLE_HEROES = {
     accentColor: '#FFB300',
     unlockBoss: 'BOHR',
   },
+  ALFRED_NOBEL: {
+    id: 'ALFRED_NOBEL',
+    displayName: 'ALFRED NOBEL',
+    subtitle: 'Maestro Explosivo',
+    abilityDescription: 'Lanza cargas de dinamita con radio marcado en el suelo y mejoras de detonación en área.',
+    accentColor: '#FF7043',
+    unlockBoss: 'ALFRED_NOBEL',
+  },
   PROFE_FER: {
     id: 'PROFE_FER',
     displayName: 'Profe Fer',
@@ -311,6 +331,8 @@ export const UPGRADE_STAT_KINDS = [
   'BOHR_ELECTRON',
   'BOHR_SPIN',
   'BOHR_BOLT',
+  'NOBEL_RADIUS',
+  'NOBEL_VOLLEY',
   'FER_HEART_WAVE',
   'FER_AURA',
 ];

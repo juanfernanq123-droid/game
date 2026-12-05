@@ -1,4 +1,4 @@
-const CACHE_NAME = 'metalchem-pwa-v7';
+const CACHE_NAME = 'metalchem-pwa-v9';
 
 const APP_SHELL = [
   './',

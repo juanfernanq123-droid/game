@@ -31,6 +31,15 @@ import { LabModalController } from './labsUi.js';
 
 const $ = (id) => document.getElementById(id);
 
+function escapeHtml(raw) {
+  return String(raw ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
 function installIosAntiZoomGuards() {
   document.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
   document.addEventListener('gesturechange', (e) => e.preventDefault(), { passive: false });
@@ -123,7 +132,8 @@ async function bootstrap() {
   function getLocalPlayerName() {
     const coopInput = $('coop-name-input')?.value?.trim();
     const rankInput = $('ranking-name-input')?.value?.trim();
-    const myRank = cloud.records.find((r) => r.userId === cloud.getActiveUserId())?.playerName;
+    const activeUid = cloud.getActiveUserId();
+    const myRank = activeUid ? cloud.records.find((r) => r.uid === activeUid)?.displayName : null;
     const coopId = coop?.getMyId?.() || cloud.getCoopPlayerId();
     return coopInput || rankInput || myRank || cloud.currentUser?.displayName || `Soldado ${coopId.slice(-4)}`;
   }
@@ -166,7 +176,7 @@ async function bootstrap() {
   }
 
   function scheduleSaveProgress(st, immediate = false) {
-    if (st.coopActive) return;
+    if (st.coopActive || !cloud.currentUser) return;
     if (saveTimer) clearTimeout(saveTimer);
     if (immediate) {
       cloud.savePlayerProgress(buildProgressPayload(st));
@@ -176,12 +186,14 @@ async function bootstrap() {
   }
 
   function scheduleSyncRanking(st, immediate = false) {
-    if (st.coopActive) return;
+    if (st.coopActive || !cloud.currentUser) return;
     if (rankTimer) clearTimeout(rankTimer);
     const run = () => {
-      if (sim.state.coopActive) return;
+      if (sim.state.coopActive || !cloud.currentUser) return;
+      const uid = cloud.getActiveUserId();
+      if (!uid) return;
       cloud.syncRealtimeGlobalRank({
-        fallbackPlayerName: cloud.currentUser?.displayName || `Soldado ${cloud.getActiveUserId().slice(0, 5)}`,
+        fallbackPlayerName: cloud.currentUser?.displayName || cloud.currentUser?.email || `Soldado ${uid.slice(0, 5)}`,
         zombiesKilled: st.enemiesDefeated,
         waveReached: st.waveNumber,
         score: st.score,
@@ -898,21 +910,75 @@ async function bootstrap() {
     persistSettings();
   });
 
-  // Google Sign-In / Out (when Firebase Web is configured)
+  // Google Sign-In / Out (Web Popup/Redirect + Android CredentialManager WebView Bridge)
+  let hydratedUid = null;
+  async function hydrateAuthenticatedUser(uid) {
+    if (!uid || hydratedUid === uid) return;
+    hydratedUid = uid;
+    const saved = await cloud.loadPlayerProgress();
+    if (saved) {
+      if (!sim.state.coopActive) {
+        if (sim.state.phase === 'BRIEFING') {
+          sim.applySavedProgress(saved);
+        } else if (
+          sim.state.phase === 'PLAYING' &&
+          sim.state.enemiesDefeated === 0 &&
+          sim.state.score === 0 &&
+          sim.state.waveNumber === 1 &&
+          sim.state.collectedElements.size === 0
+        ) {
+          sim.resetUnauthenticatedProgress();
+          sim.applySavedProgress(saved);
+        }
+        if ((sim.state.score > 0 || sim.state.enemiesDefeated > 0)) {
+          scheduleSyncRanking(sim.state, true);
+        }
+      }
+    } else if (
+      !sim.state.coopActive &&
+      (sim.state.enemiesDefeated > 0 || sim.state.score > 0 || sim.state.waveNumber > 1 || sim.state.collectedElements.size > 0)
+    ) {
+      scheduleSaveProgress(sim.state, true);
+      scheduleSyncRanking(sim.state, true);
+    }
+    lastRankingKey = '';
+    lastSettingsControlsKey = '';
+    syncAllDom();
+  }
+
   const triggerGoogleSignIn = async () => {
+    const gateErr = $('ranking-auth-error');
+    if (gateErr) {
+      gateErr.classList.add('hidden');
+      gateErr.textContent = '';
+    }
     const res = await cloud.signInWithGoogle();
     if (res.ok && !res.redirected) {
-      const saved = await cloud.loadPlayerProgress();
-      if (saved) sim.applySavedProgress(saved);
+      await hydrateAuthenticatedUser(res.user?.uid || cloud.getActiveUserId());
     } else if (res.error) {
-      alert(res.error);
+      if (gateErr && sim.state.showRegistry) {
+        gateErr.textContent = res.error;
+        gateErr.classList.remove('hidden');
+      } else {
+        alert(res.error);
+      }
     }
     syncAllDom();
   };
   $('btn-google-signin').addEventListener('click', triggerGoogleSignIn);
   $('btn-settings-google-signin').addEventListener('click', triggerGoogleSignIn);
+  $('btn-ranking-google-signin').addEventListener('click', triggerGoogleSignIn);
   $('btn-settings-signout').addEventListener('click', async () => {
+    hydratedUid = null;
+    if (saveTimer) clearTimeout(saveTimer);
+    if (rankTimer) clearTimeout(rankTimer);
     await cloud.signOut();
+    if ($('ranking-name-input')) $('ranking-name-input').value = '';
+    if (!sim.state.coopActive) {
+      sim.resetUnauthenticatedProgress();
+    }
+    lastRankingKey = '';
+    lastSettingsControlsKey = '';
     syncAllDom();
   });
 
@@ -1048,8 +1114,8 @@ async function bootstrap() {
       $('lbl-sfx-vol').textContent = `${Math.round(s.sfxVolume * 100)}%`;
 
       $('settings-account-label').textContent = cloud.getActiveUserLabel();
-      $('btn-settings-google-signin').classList.toggle('hidden', !(cloud.mode === 'firebase' && !cloud.currentUser));
-      $('btn-settings-signout').classList.toggle('hidden', !(cloud.mode === 'firebase' && cloud.currentUser));
+      $('btn-settings-google-signin').classList.toggle('hidden', Boolean(cloud.currentUser));
+      $('btn-settings-signout').classList.toggle('hidden', !Boolean(cloud.currentUser));
       return;
     }
 
@@ -1062,7 +1128,8 @@ async function bootstrap() {
         p.pierceChance.toFixed(2), p.bulletSizeMultiplier.toFixed(2),
         p.daltonShotCount, p.daltonShieldCooldownReductionMs, p.schroCatCount,
         p.schroBlastScale.toFixed(2), p.bohrElectronCount, p.bohrBoltCount,
-        p.ferHeartCount, p.ferHeartPower.toFixed(2), st.enemiesDefeated,
+        p.ferHeartCount, p.ferHeartPower.toFixed(2), p.nobelVolleyCount,
+        p.nobelBlastScale.toFixed(2), st.enemiesDefeated,
         st.nextUpgradeKillsTarget, st.pendingUpgradeCount, st.acquiredUpgrades.length,
       ].join('|');
 
@@ -1089,7 +1156,9 @@ async function bootstrap() {
             ? `<div class="stat-pill"><span>Schrödinger</span><strong>${p.schroCatCount} gato(s) • Área ${Math.round(p.schroBlastScale * 100)}%</strong></div>`
             : p.hero === 'BOHR'
               ? `<div class="stat-pill"><span>Bohr</span><strong>${p.bohrElectronCount} e⁻ • Ráfaga ${p.bohrBoltCount}</strong></div>`
-              : `<div class="stat-pill"><span>Profe Fer</span><strong>${p.ferHeartCount} ♥ • Pot ${Math.round(p.ferHeartPower * 100)}%</strong></div>`;
+              : p.hero === 'ALFRED_NOBEL'
+                ? `<div class="stat-pill"><span>Alfred Nobel</span><strong>${p.nobelVolleyCount} 💣 • Área ${Math.round(p.nobelBlastScale * 100)}%</strong></div>`
+                : `<div class="stat-pill"><span>Profe Fer</span><strong>${p.ferHeartCount} ♥ • Pot ${Math.round(p.ferHeartPower * 100)}%</strong></div>`;
 
       $('settings-tab-skills').innerHTML = `
         <div class="lab-card" style="border-color:#00E5FF">
@@ -1115,52 +1184,79 @@ async function bootstrap() {
 
   function syncRankingModal() {
     const st = sim.state;
+    const signedIn = Boolean(cloud.currentUser);
+    $('ranking-auth-gate').classList.toggle('hidden', signedIn);
+    $('ranking-columns').classList.toggle('hidden', !signedIn);
+    $('ranking-coop-notice').classList.toggle('hidden', !signedIn || !st.coopActive);
+
+    if (!signedIn) {
+      const errEl = $('ranking-auth-error');
+      if (errEl) {
+        if (cloud.authError) {
+          errEl.textContent = cloud.authError;
+          errEl.classList.remove('hidden');
+        } else {
+          errEl.classList.add('hidden');
+          errEl.textContent = '';
+        }
+      }
+      return;
+    }
+
     const uid = cloud.getActiveUserId();
-    const myEntry = cloud.records.find((r) => r.userId === uid);
-    $('ranking-coop-notice').classList.toggle('hidden', !st.coopActive);
+    const myEntry = cloud.records.find((r) => r.uid === uid);
     const input = $('ranking-name-input');
-    if (document.activeElement !== input && myEntry?.playerName && !input.value) {
-      input.value = myEntry.playerName;
+    const suggestedName = myEntry?.displayName || cloud.currentUser?.displayName || '';
+    if (document.activeElement !== input && suggestedName && !input.value) {
+      input.value = suggestedName;
     }
     if (st.coopActive) {
-      $('ranking-my-kills').textContent = `${myEntry?.zombiesKilled ?? 0} zombies (Solo)`;
-      $('ranking-my-meta').textContent = `Co-op pausado para ranking • Bajas actuales en sala: ${st.enemiesDefeated}`;
+      $('ranking-my-kills').textContent = `${(myEntry?.score ?? 0).toLocaleString()} pts (Solo)`;
+      $('ranking-my-meta').textContent = `Co-op pausado para ranking • Bajas en sala: ${st.enemiesDefeated}`;
     } else {
-      $('ranking-my-kills').textContent = `${st.enemiesDefeated} zombies`;
-      $('ranking-my-meta').textContent = `Oleada ${st.waveNumber} • ${st.score} pts • ${st.collectedElements.size}/118 elem`;
+      $('ranking-my-kills').textContent = `${st.score.toLocaleString()} pts`;
+      $('ranking-my-meta').textContent = `${st.enemiesDefeated} zombies • Oleada ${st.waveNumber} • ${st.collectedElements.size}/118 elem`;
     }
-    $('ranking-list-title').textContent = `TOP GLOBAL EN TIEMPO REAL (${cloud.records.length})`;
+    $('ranking-list-title').textContent = `TOP GLOBAL POR PUNTAJE (${cloud.records.length})`;
 
     const rankingKey = [
-      uid,
+      uid || '',
       cloud.recordsLoading ? 1 : 0,
       cloud.recordsError || '',
-      cloud.records.map((r) => `${r.userId}:${r.playerName}:${r.zombiesKilled}:${r.waveReached}:${r.elementsUnlocked}:${r.score}`).join(';'),
+      cloud.records.map((r) => `${r.uid}:${r.displayName}:${r.photoURL || ''}:${r.score}:${r.zombiesKilled}:${r.waveReached}:${r.elementsUnlocked}`).join(';'),
     ].join('|');
     if (rankingKey === lastRankingKey) return;
     lastRankingKey = rankingKey;
 
     const listEl = $('ranking-list-scroll');
     if (cloud.recordsLoading) {
-      listEl.innerHTML = '<div class="muted-copy center-text">Cargando ranking...</div>';
+      listEl.innerHTML = '<div class="muted-copy center-text">Cargando ranking global en tiempo real...</div>';
     } else if (cloud.recordsError) {
-      listEl.innerHTML = `<div class="crimson-text center-text">${cloud.recordsError}</div>`;
+      listEl.innerHTML = `<div class="crimson-text center-text">${escapeHtml(cloud.recordsError)}</div>`;
     } else if (cloud.records.length === 0) {
-      listEl.innerHTML = '<div class="muted-copy center-text">Aún no hay jugadores en el ranking.<br>Elimina zombies en partida para aparecer automáticamente.</div>';
+      listEl.innerHTML = '<div class="muted-copy center-text">Aún no hay jugadores en el ranking.<br>Juega en solitario para registrar tu puntaje automáticamente.</div>';
     } else {
       listEl.innerHTML = cloud.records.map((rec, idx) => {
-        const isMe = rec.userId === uid;
+        const isMe = rec.uid === uid;
+        const safeName = escapeHtml(rec.displayName);
+        const initial = escapeHtml((rec.displayName || 'S').trim().charAt(0).toUpperCase() || 'S');
+        const avatarHtml = rec.photoURL
+          ? `<img class="rank-avatar" src="${escapeHtml(rec.photoURL)}" alt="${safeName}" referrerpolicy="no-referrer" />`
+          : `<span class="rank-avatar">${initial}</span>`;
         return `
           <div class="rank-item ${isMe ? 'me' : ''}">
-            <div>
+            <div class="rank-user-row">
+              ${avatarHtml}
               <div>
-                <strong class="${idx === 0 ? 'amber-text' : isMe ? 'emerald-text' : ''}">#${idx + 1}</strong>
-                &nbsp;<strong>${rec.playerName.replaceAll('<', '&lt;')}</strong>
-                ${isMe ? '<span class="rarity-badge" style="background:#00E676">TÚ</span>' : ''}
+                <div>
+                  <strong class="${idx === 0 ? 'amber-text' : isMe ? 'emerald-text' : ''}">#${idx + 1}</strong>
+                  &nbsp;<strong>${safeName}</strong>
+                  ${isMe ? '<span class="rarity-badge" style="background:#00E676">TÚ</span>' : ''}
+                </div>
+                <div class="small-label muted-label">${rec.zombiesKilled} ☠ • Oleada ${rec.waveReached} • ${rec.elementsUnlocked}/118 elem</div>
               </div>
-              <div class="small-label muted-label">Oleada ${rec.waveReached} • ${rec.elementsUnlocked} elem • ${rec.score} pts</div>
             </div>
-            <strong class="${idx === 0 ? 'amber-text' : 'emerald-text'}">${rec.zombiesKilled} ☠</strong>
+            <strong class="${idx === 0 ? 'amber-text' : 'emerald-text'}">${rec.score.toLocaleString()} pts</strong>
           </div>
         `;
       }).join('');
@@ -1390,7 +1486,7 @@ async function bootstrap() {
       const heroBtn = $('btn-hud-hero');
       heroBtn.style.borderColor = hDef.accentColor;
       heroBtn.style.color = hDef.accentColor;
-      $('hud-hero-label').textContent = `${hDef.displayName} (${1 + st.unlockedBossHeroes.size}/5)`;
+      $('hud-hero-label').textContent = `${hDef.displayName} (${1 + st.unlockedBossHeroes.size}/6)`;
 
       const squadCount = coop.active ? coop.getAllPlayers().length : 0;
       $('hud-coop-label').textContent = coop.active ? `${coop.roomCode} (${squadCount})` : 'CO-OP';
@@ -1435,10 +1531,16 @@ async function bootstrap() {
           shieldWrap.classList.add('hidden');
           $('boss-ability-label').textContent = bossEntity.bossKind === 'SCHRODINGER'
             ? 'LANZANDO GATOS CUÁNTICOS'
-            : bossEntity.bossKind === 'PROFE_FER'
-              ? '♥ CORAZONES LETALES — 1 TOQUE MORTAL SIN ESCUDO'
-              : 'ÓRBITAS PLANETARIAS GIRATORIAS';
-          $('boss-ability-label').style.color = bossEntity.bossKind === 'PROFE_FER' ? '#FF4F9A' : '#FFB300';
+            : bossEntity.bossKind === 'ALFRED_NOBEL'
+              ? '💣 LANZANDO DINAMITA — ¡SAL DEL RADIO MARCADO!'
+              : bossEntity.bossKind === 'PROFE_FER'
+                ? '♥ CORAZONES LETALES — 1 TOQUE MORTAL SIN ESCUDO'
+                : 'ÓRBITAS PLANETARIAS GIRATORIAS';
+          $('boss-ability-label').style.color = bossEntity.bossKind === 'PROFE_FER'
+            ? '#FF4F9A'
+            : bossEntity.bossKind === 'ALFRED_NOBEL'
+              ? '#FF7043'
+              : '#FFB300';
         }
       }
 
@@ -1499,8 +1601,23 @@ async function bootstrap() {
     $('briefing-modal').classList.toggle('hidden', !showBriefing);
     if (showBriefing) {
       $('briefing-tier-label').textContent = bossTierDescription(st.bossesDefeatedCount);
-      $('cloud-status-badge').textContent = cloud.getActiveUserLabel();
-      $('btn-google-signin').classList.toggle('hidden', !(cloud.mode === 'firebase' && !cloud.currentUser));
+      const signedIn = Boolean(cloud.currentUser);
+      const avatarEl = $('cloud-user-avatar');
+      const photoUrl = signedIn ? cloud.getActiveUserPhotoUrl() : null;
+      if (avatarEl) {
+        if (photoUrl) {
+          avatarEl.src = photoUrl;
+          avatarEl.classList.remove('hidden');
+        } else {
+          avatarEl.classList.add('hidden');
+          avatarEl.removeAttribute('src');
+        }
+      }
+      const badgeEl = $('cloud-status-badge');
+      badgeEl.textContent = signedIn ? `☁ Google: ${cloud.getActiveUserLabel()}` : 'Sin sesión de Google';
+      badgeEl.className = `small-label ${signedIn ? 'emerald-text' : 'amber-text'}`;
+      $('btn-google-signin').classList.toggle('hidden', signedIn);
+      $('briefing-auth-warning').classList.toggle('hidden', signedIn);
       const isPc = sim.settings.controlMode === 'PC';
       $('btn-mode-celular').classList.toggle('active', !isPc);
       $('btn-mode-pc').classList.toggle('active', isPc);
@@ -1512,13 +1629,14 @@ async function bootstrap() {
         btn.classList.toggle('active', Math.abs(activeCam - val) < 0.04);
       });
 
-      $('briefing-saved-box').classList.toggle('hidden', !st.hasSavedProgress);
-      $('briefing-desc').classList.toggle('hidden', st.hasSavedProgress);
-      if (st.hasSavedProgress) {
-        $('briefing-saved-box').textContent = `☁ Progreso guardado: Oleada ${st.waveNumber} • ${st.collectedElements.size}/118 elem • ${st.enemiesDefeated} zombies`;
+      const showSaved = st.hasSavedProgress && signedIn;
+      $('briefing-saved-box').classList.toggle('hidden', !showSaved);
+      $('briefing-desc').classList.toggle('hidden', showSaved);
+      if (showSaved) {
+        $('briefing-saved-box').textContent = `☁ Progreso en la nube: Oleada ${st.waveNumber} • ${st.score} pts • ${st.collectedElements.size}/118 elem • ${st.enemiesDefeated} bajas`;
       }
-      $('btn-start-mission').textContent = st.hasSavedProgress ? `▶ CONTINUAR (OL.${st.waveNumber})` : '▶ ¡INICIAR!';
-      $('btn-new-mission').classList.toggle('hidden', !st.hasSavedProgress);
+      $('btn-start-mission').textContent = showSaved ? `▶ CONTINUAR (OL.${st.waveNumber})` : '▶ ¡INICIAR!';
+      $('btn-new-mission').classList.toggle('hidden', !showSaved);
       $('btn-briefing-coop').textContent = coop.active ? `👥 SALA ${coop.roomCode}` : '👥 CO-OP';
     }
 
@@ -1676,19 +1794,20 @@ async function bootstrap() {
   }
 
   cloud.subscribe(() => {
-    if (sim.state.phase === 'PLAYING' || sim.state.showRegistry || sim.state.showCoopModal) {
+    const uid = cloud.getActiveUserId();
+    if (uid && uid !== hydratedUid) {
+      hydrateAuthenticatedUser(uid);
+      return;
+    }
+    if (sim.state.phase === 'PLAYING' || sim.state.phase === 'BRIEFING' || sim.state.showRegistry || sim.state.showSettings || sim.state.showCoopModal) {
       syncAllDom();
     }
   });
 
-  // Load initial cloud / local progress before first play
+  // Initialize Firebase Auth (Google Sign-In required) & load cloud progress from users/{uid}
   await cloud.init();
-  const initialSaved = await cloud.loadPlayerProgress();
-  if (initialSaved) {
-    sim.applySavedProgress(initialSaved);
-    if (initialSaved.enemiesDefeated > 0) {
-      scheduleSyncRanking(sim.state, true);
-    }
+  if (cloud.currentUser?.uid) {
+    await hydrateAuthenticatedUser(cloud.currentUser.uid);
   }
 
   const inviteCode = normalizeRoomCode(new URLSearchParams(location.search).get('sala'));

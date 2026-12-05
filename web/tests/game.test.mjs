@@ -25,26 +25,31 @@ import {
   parseMqttFrames,
 } from '../js/mqttRelay.js';
 import {
+  getAlienUfoPixelSprite,
   getGrassPatternCanvas,
   getHeroSurvivorSprite,
   getPixelBushSprite,
   getPixelTentSprite,
   getPixelTreeSprite,
+  getRobotMechPixelSprite,
   getZombiePixelSprite,
 } from '../js/pixelSprites.js';
 import {
   deserializeEnemies,
   deserializeExplosions,
+  deserializeHazards,
   deserializePickups,
   deserializeProjectiles,
   encodeCompactEnemies,
   encodeCompactExplosions,
+  encodeCompactHazards,
   encodeCompactPickups,
   encodeCompactProjectiles,
   generateRoomCode,
   normalizeRoomCode,
   serializeEnemies,
   serializeExplosions,
+  serializeHazards,
   serializePickups,
   serializeProjectiles,
 } from '../js/coopManager.js';
@@ -509,7 +514,7 @@ test('Upgrades trigger UPGRADE_ALARM pre-alert, count down, auto-open 3 cards wi
   const commandoCards = sim.generateThreeUpgradeCards(0, sim._createPlayerState({ hero: 'COMMANDO' }));
   assert.equal(commandoCards.length, 3);
 
-  for (const bossHero of ['DALTON', 'SCHRODINGER', 'BOHR', 'PROFE_FER']) {
+  for (const bossHero of ['DALTON', 'SCHRODINGER', 'BOHR', 'ALFRED_NOBEL', 'PROFE_FER']) {
     for (let k = 0; k < 20; k++) {
       const cards = sim.generateThreeUpgradeCards(0.2, sim._createPlayerState({ hero: bossHero }));
       for (const c of cards) {
@@ -627,16 +632,22 @@ test('Kamikaze zombie is faster and explodes on death damaging nearby enemies; n
   assert.ok(survivingBuddy && survivingBuddy.hp < 100, 'Kamikaze blast on death must damage nearby zombies');
 });
 
-test('Enemy factions progress Zombie -> Alien -> Vampire, and Profe Fer lethal hearts kill unshielded player once or break shield', () => {
+test('Enemy factions progress Zombie -> Alien -> Vampire -> Robot, Alfred Nobel is Wave 40 boss (non-final), and Profe Fer is Wave 50 final boss', () => {
   assert.equal(factionForBossCount(0), 'ZOMBIE');
   assert.equal(factionForBossCount(1), 'ALIEN');
   assert.equal(factionForBossCount(2), 'ALIEN');
   assert.equal(factionForBossCount(3), 'VAMPIRE');
+  assert.equal(factionForBossCount(4), 'ROBOT');
+  assert.equal(factionForBossCount(5), 'ROBOT');
   assert.equal(bossForWave(10), 'DALTON');
   assert.equal(bossForWave(20), 'SCHRODINGER');
   assert.equal(bossForWave(30), 'BOHR');
-  assert.equal(bossForWave(40), 'PROFE_FER');
+  assert.equal(bossForWave(40), 'ALFRED_NOBEL');
+  assert.equal(bossForWave(50), 'PROFE_FER');
+  assert.equal(BOSS_KINDS.ALFRED_NOBEL.displayName, 'JEFE ALFRED NOBEL');
+  assert.equal(BOSS_KINDS.ALFRED_NOBEL.isFinal, false);
   assert.equal(BOSS_KINDS.PROFE_FER.displayName, 'Profe Fer');
+  assert.equal(BOSS_KINDS.PROFE_FER.isFinal, true);
 
   // Unshielded player hit by 1 LETHAL_HEART -> immediate GAME_OVER
   const sim1 = new GameSimulation();
@@ -1621,3 +1632,340 @@ test('Laboratories are disabled in Co-op mode (Host & Guest) and remain fully en
   assert.equal(sim.interactWithNearbyLab(), true);
   assert.equal(sim.state.activeLab, lab.type);
 });
+
+test('Alfred Nobel throws telegraphed dynamite showing exact landing spot & damage radius before exploding, followed by Robot faction', () => {
+  let now = 7000;
+  const sfx = [];
+  const sim = new GameSimulation({ nowFn: () => now, onPlaySfx: (e) => sfx.push(e) });
+  sim.startMission();
+  sim.state.waveNumber = 40;
+  sim.state.waveRemainingToSpawn = 0;
+  const nobelBoss = {
+    id: 9801,
+    kind: 'BOSS',
+    faction: 'VAMPIRE',
+    bossKind: 'ALFRED_NOBEL',
+    x: sim.state.player.x + 280,
+    y: sim.state.player.y,
+    vx: 0,
+    vy: 0,
+    hp: 4500,
+    maxHp: 4500,
+    facingRight: false,
+    shootCooldownMs: 0,
+    patrolOriginX: sim.state.player.x + 280,
+    patrolOriginY: sim.state.player.y,
+    patrolAngle: 0,
+    walkPhase: 0,
+    hitFlashMs: 0,
+    forceFieldActive: false,
+    forceFieldHp: 0,
+    forceFieldMaxHp: 0,
+    shieldRechargeMs: 0,
+    abilityTimerMs: 0,
+    bohrOrbitAngle: 0,
+  };
+  sim.state.enemies = [nobelBoss];
+  now += 20;
+  sim.step(20, now);
+
+  assert.ok(sfx.includes('DYNAMITE_THROW'), 'Alfred Nobel should emit dynamite throw SFX');
+  assert.ok(sim.state.hazards.length >= 2, 'Alfred Nobel should telegraph dynamite hazards before explosion');
+  const primaryHz = sim.state.hazards[0];
+  assert.equal(primaryHz.targetX, sim.state.player.x);
+  assert.equal(primaryHz.targetY, sim.state.player.y);
+  assert.ok(primaryHz.radius >= 120, 'Hazard must expose explicit blast radius');
+  assert.ok(primaryHz.fuseMs > 1000, 'Hazard must stay visible before detonation');
+
+  // CoopManager hazard serialization roundtrip & guest snapshot sync
+  const rawHazards = serializeHazards(sim.state.hazards);
+  const decodedHazards = deserializeHazards(rawHazards);
+  assert.equal(decodedHazards.length, sim.state.hazards.length);
+  assert.equal(decodedHazards[0].radius, primaryHz.radius);
+  assert.equal(decodedHazards[0].targetX, primaryHz.targetX);
+  assert.equal(encodeCompactHazards(sim.state.hazards)[0].r, primaryHz.radius);
+
+  // Player standing OUTSIDE blast radius takes 0 damage on detonation
+  const simOut = new GameSimulation({ nowFn: () => 8000 });
+  simOut.startMission();
+  simOut.state.enemies = [];
+  simOut.state.waveRemainingToSpawn = 0;
+  simOut.state.player.hp = 100;
+  simOut.state.hazards = [{
+    id: 11,
+    startX: simOut.state.player.x + 400,
+    startY: simOut.state.player.y,
+    targetX: simOut.state.player.x + 240,
+    targetY: simOut.state.player.y,
+    radius: 132,
+    fuseMs: 10,
+    totalFuseMs: 1450,
+    damage: 28,
+    color: '#FF7043',
+    fromPlayer: false,
+  }];
+  simOut.step(20, 8020);
+  assert.equal(simOut.state.hazards.length, 0);
+  assert.equal(simOut.state.player.hp, 100, 'Player outside marked blast distance must take no damage');
+
+  // Player standing INSIDE blast radius takes damage on detonation
+  const simIn = new GameSimulation({ nowFn: () => 9000 });
+  simIn.startMission();
+  simIn.state.enemies = [];
+  simIn.state.waveRemainingToSpawn = 0;
+  simIn.state.player.hp = 100;
+  simIn.state.hazards = [{
+    id: 12,
+    startX: simIn.state.player.x + 250,
+    startY: simIn.state.player.y,
+    targetX: simIn.state.player.x + 50,
+    targetY: simIn.state.player.y,
+    radius: 132,
+    fuseMs: 10,
+    totalFuseMs: 1450,
+    damage: 28,
+    color: '#FF7043',
+    fromPlayer: false,
+  }];
+  simIn.step(20, 9020);
+  assert.ok(simIn.state.player.hp < 100, 'Player inside marked blast distance must take dynamite damage');
+
+  // Post-Alfred Nobel Robot faction + Alien UFO + Robot Mech sprite & renderer safety
+  sim.state.bossesDefeatedCount = 4;
+  const robotEnemy = sim.spawnSingleZombieForWave(41, PLAYER_SPAWN_X, PLAYER_SPAWN_Y, 4);
+  assert.equal(robotEnemy.faction, 'ROBOT');
+  assert.equal(getAlienUfoPixelSprite('ZOMBIE_SOLDIER', 0, false), null);
+  assert.equal(getRobotMechPixelSprite('ZOMBIE_SOLDIER', 0, false), null);
+
+  sim.state.enemies = [
+    nobelBoss,
+    robotEnemy,
+    { ...robotEnemy, id: 9802, faction: 'ALIEN' },
+  ];
+  const noop = () => {};
+  const mockCtx = {
+    fillStyle: '', strokeStyle: '', lineWidth: 1, globalAlpha: 1, font: '',
+    textAlign: 'center', textBaseline: 'middle', lineCap: 'butt', lineDashOffset: 0, imageSmoothingEnabled: true,
+    save: noop, restore: noop, scale: noop, translate: noop, rotate: noop,
+    beginPath: noop, closePath: noop, moveTo: noop, lineTo: noop, bezierCurveTo: noop,
+    arc: noop, ellipse: noop, roundRect: noop, rect: noop, fillRect: noop, strokeRect: noop,
+    fill: noop, stroke: noop, setLineDash: noop, drawImage: noop, createPattern: () => null,
+    measureText: (t) => ({ width: String(t).length * 8 }), fillText: noop,
+  };
+  assert.doesNotThrow(() => {
+    renderWorld(mockCtx, 1280, 720, sim.state, now, { controlMode: 'PC' });
+    renderRadarMap(mockCtx, 228, 148, sim.state, true);
+  });
+});
+
+test('CloudSyncService enforces Google Sign-In with zero localStorage fallback for progress and leaderboard/{uid}', async () => {
+  const cloud = new CloudSyncService();
+  assert.equal(cloud.mode, 'firebase');
+  assert.equal(cloud.getActiveUserId(), null, 'Unauthenticated user must never receive a local guest ID');
+  assert.equal(cloud.getActiveUserLabel(), 'Sin sesión de Google');
+
+  // Unauthenticated progress/leaderboard calls must reject cleanly without localStorage writes
+  const prevStorage = globalThis.localStorage;
+  const storageWrites = [];
+  globalThis.localStorage = {
+    getItem: () => null,
+    setItem: (k, v) => storageWrites.push({ k, v }),
+  };
+
+  try {
+    const loadedOut = await cloud.loadPlayerProgress();
+    assert.equal(loadedOut, null);
+
+    const savedOut = await cloud.savePlayerProgress({ currentWave: 5, score: 1500 });
+    assert.equal(savedOut.ok, false);
+    assert.equal(savedOut.requiresAuth, true);
+
+    const rankOut = await cloud.syncRealtimeGlobalRank({
+      fallbackPlayerName: 'Invitado',
+      zombiesKilled: 20,
+      waveReached: 3,
+      score: 900,
+      elementsUnlocked: 4,
+    });
+    assert.equal(rankOut.ok, false);
+    assert.equal(rankOut.requiresAuth, true);
+
+    const renameOut = await cloud.renameGlobalRankPlayer({
+      newName: 'SinCuenta',
+      zombiesKilled: 20,
+      waveReached: 3,
+      score: 900,
+      elementsUnlocked: 4,
+    });
+    assert.equal(renameOut.ok, false);
+    assert.equal(renameOut.requiresAuth, true);
+    assert.equal(storageWrites.length, 0, 'Must never write progress or ranking to localStorage');
+  } finally {
+    globalThis.localStorage = prevStorage;
+  }
+
+  // Mock authenticated Google user + Firestore/Auth SDK handles to verify users/{uid} & leaderboard/{uid}
+  const writtenDocs = new Map();
+  let listenerQuery = null;
+  let listenerCb = null;
+
+  cloud.currentUser = {
+    uid: 'google_uid_abc',
+    displayName: 'Marie Curie',
+    photoURL: 'https://lh3.googleusercontent.com/avatar.png',
+    email: 'marie@example.com',
+  };
+  cloud._db = { __mockDb: true };
+  cloud._fb = {
+    fsMod: {
+      doc: (_db, ...segs) => ({ path: segs.join('/') }),
+      collection: (_db, name) => ({ collectionName: name }),
+      where: (field, op, val) => ({ type: 'where', field, op, val }),
+      orderBy: (field, dir) => ({ type: 'orderBy', field, dir }),
+      limit: (n) => ({ type: 'limit', n }),
+      query: (col, ...constraints) => ({ col, constraints }),
+      serverTimestamp: () => 'SERVER_TS',
+      getDoc: async (ref) => ({
+        exists: () => writtenDocs.has(ref.path),
+        data: () => writtenDocs.get(ref.path),
+      }),
+      setDoc: async (ref, data) => {
+        writtenDocs.set(ref.path, { ...(writtenDocs.get(ref.path) || {}), ...data });
+      },
+      runTransaction: async (_db, fn) => {
+        const tx = {
+          get: async (ref) => ({
+            exists: () => writtenDocs.has(ref.path),
+            data: () => writtenDocs.get(ref.path),
+          }),
+          set: (ref, data) => {
+            writtenDocs.set(ref.path, { ...(writtenDocs.get(ref.path) || {}), ...data });
+          },
+        };
+        await fn(tx);
+      },
+      onSnapshot: (q, onNext) => {
+        listenerQuery = q;
+        listenerCb = onNext;
+        return () => {};
+      },
+    },
+  };
+
+  assert.equal(cloud.getActiveUserId(), 'google_uid_abc');
+
+  const saveRes = await cloud.savePlayerProgress({
+    collectedElements: ['H', 'He', 'Li'],
+    currentWave: 12,
+    bossesDefeatedCount: 1,
+    lastClearedBossWave: 10,
+    score: 14500,
+    enemiesDefeated: 180,
+    upgradeTier: 4,
+    nextUpgradeKillsTarget: 68,
+    speedMultiplier: 1.15,
+    damageMultiplier: 1.4,
+    fireRateMultiplier: 1.2,
+    luckBonus: 0.1,
+    bonusMaxHp: 25,
+    shield: 30,
+    acquiredUpgrades: [],
+    unlockedBossHeroes: ['DALTON'],
+    activeHero: 'DALTON',
+  });
+  assert.equal(saveRes.ok, true);
+  const storedProgress = writtenDocs.get('users/google_uid_abc');
+  assert.ok(storedProgress, 'Progress must save directly under users/{uid}');
+  assert.equal(storedProgress.uid, 'google_uid_abc');
+  assert.equal(storedProgress.currentWave, 12);
+  assert.equal(storedProgress.score, 14500);
+  assert.deepEqual(storedProgress.unlockedBossHeroes, ['DALTON']);
+
+  const loadedProgress = await cloud.loadPlayerProgress();
+  assert.equal(loadedProgress.currentWave, 12);
+  assert.equal(loadedProgress.score, 14500);
+
+  // Ranking listener queries leaderboard ordered by score desc
+  cloud._startRankingListener();
+  assert.equal(listenerQuery.col.collectionName, 'leaderboard');
+  assert.deepEqual(
+    listenerQuery.constraints.find((c) => c.type === 'orderBy'),
+    { type: 'orderBy', field: 'score', dir: 'desc' }
+  );
+
+  await cloud.syncRealtimeGlobalRank({
+    fallbackPlayerName: 'Marie Curie',
+    zombiesKilled: 180,
+    waveReached: 12,
+    score: 14500,
+    elementsUnlocked: 3,
+  });
+  const rankDoc = writtenDocs.get('leaderboard/google_uid_abc');
+  assert.ok(rankDoc, 'Leaderboard entry must save under leaderboard/{uid}');
+  assert.equal(rankDoc.uid, 'google_uid_abc');
+  assert.equal(rankDoc.displayName, 'Marie Curie');
+  assert.equal(rankDoc.photoURL, 'https://lh3.googleusercontent.com/avatar.png');
+  assert.equal(rankDoc.score, 14500);
+
+  // Simulate real-time snapshot delivery from leaderboard collection
+  listenerCb({
+    docs: [
+      { id: 'other_uid', data: () => ({ uid: 'other_uid', displayName: 'Niels Bohr', photoURL: null, score: 25000, zombiesKilled: 220, waveReached: 20, elementsUnlocked: 40 }) },
+      { id: 'google_uid_abc', data: () => rankDoc },
+    ],
+  });
+  assert.equal(cloud.records.length, 2);
+  assert.equal(cloud.records[0].score, 25000);
+  assert.equal(cloud.records[1].displayName, 'Marie Curie');
+});
+
+test('CloudSyncService uses Android CredentialManager WebView bridge when available', async () => {
+  const prevWindow = globalThis.window;
+  let capturedCredentialToken = null;
+  const mockWin = {
+    AndroidGoogleAuth: {
+      isAvailable: () => true,
+      signIn: () => {
+        queueMicrotask(() => {
+          mockWin.__onAndroidGoogleAuthResult(JSON.stringify({ ok: true, idToken: 'fake_google_id_token_123' }));
+        });
+      },
+      signOut: () => {},
+    },
+  };
+  globalThis.window = mockWin;
+
+  try {
+    const cloud = new CloudSyncService();
+    cloud._auth = { __mockAuth: true };
+    cloud._db = null;
+    cloud._fb = {
+      authMod: {
+        GoogleAuthProvider: {
+          credential: (idToken) => ({ providerId: 'google.com', idToken }),
+        },
+        signInWithCredential: async (_auth, cred) => {
+          capturedCredentialToken = cred.idToken;
+          return {
+            user: {
+              uid: 'apk_google_uid',
+              displayName: 'Jugador APK',
+              photoURL: 'https://lh3.googleusercontent.com/apk.png',
+            },
+          };
+        },
+        signOut: async () => {},
+      },
+    };
+
+    const res = await cloud.signInWithGoogle();
+    assert.equal(res.ok, true);
+    assert.equal(capturedCredentialToken, 'fake_google_id_token_123');
+    assert.equal(cloud.getActiveUserId(), 'apk_google_uid');
+    assert.equal(cloud.getActiveUserLabel(), 'Jugador APK');
+  } finally {
+    globalThis.window = prevWindow;
+  }
+});
+
+

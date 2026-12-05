@@ -1,0 +1,489 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#0E1310" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="MetalChem" />
+    <meta name="format-detection" content="telephone=no" />
+    <title>MetalChem — Operación: Tabla Periódica</title>
+    <link rel="manifest" href="./manifest.json" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+    <link rel="stylesheet" href="./styles.css" />
+    <!-- Opcional: define window.METALCHEM_FIREBASE_CONFIG antes de app.js si usas un archivo externo -->
+  </head>
+  <body>
+    <div id="app-root">
+      <!-- Battlefield Canvas -->
+      <canvas id="world-canvas"></canvas>
+
+      <!-- Live HUD Overlay (PLAYING) -->
+      <div id="hud-overlay" class="hud-layer hidden">
+        <div id="upgrade-alert-frame" class="upgrade-alert-frame hidden" aria-hidden="true"></div>
+
+        <div class="hud-top-row">
+          <div class="hud-left-cluster">
+            <div class="hud-status-card" id="hud-status-card">
+              <div class="row-between">
+                <span id="hud-hp-label" class="emerald-text">SALUD 100/100</span>
+                <span id="hud-wave-label" class="amber-text">OLEADA 1</span>
+              </div>
+              <div class="progress-bar"><div id="hud-hp-bar" class="progress-fill" style="width: 100%"></div></div>
+              <div class="row-between small-label">
+                <span id="hud-shield-upgrade" class="amber-text">MEJORA 0/12</span>
+                <span id="hud-slow-or-upgrade" class="cyan-text"></span>
+              </div>
+              <div class="row-between small-label">
+                <span id="hud-weapon-label">PISTOLA (∞)</span>
+                <span id="hud-horde-label" class="crimson-text">HORDA 0</span>
+              </div>
+              <div class="row-between small-label">
+                <span id="hud-kills-label" class="emerald-text">ZOMBIES 0</span>
+                <span id="hud-elems-label" class="cyan-text">ELEM 0/118</span>
+              </div>
+            </div>
+
+            <div class="hud-quick-buttons">
+              <button type="button" id="btn-hud-hero" class="hud-pill-btn cyan">🧬 <span id="hud-hero-label">COMANDO (1/6)</span></button>
+              <button type="button" id="btn-hud-coop" class="hud-pill-btn amber">👥 <span id="hud-coop-label">CO-OP</span></button>
+              <button type="button" id="btn-hud-ranking" class="hud-pill-btn emerald">🏆 RANK (<span id="hud-rank-count">0</span>)</button>
+              <button type="button" id="btn-hud-settings" class="hud-pill-btn">⚙ AJUSTES</button>
+            </div>
+          </div>
+
+          <div class="hud-center-cluster">
+            <div id="boss-banner" class="boss-banner hidden">
+              <div class="row-between">
+                <strong id="boss-name-label">JEFE DALTON</strong>
+                <span id="boss-hp-text" class="small-label">2400/2400</span>
+              </div>
+              <div class="progress-bar"><div id="boss-hp-bar" class="progress-fill" style="width: 100%"></div></div>
+              <div id="boss-shield-wrap" class="progress-bar small hidden">
+                <div id="boss-shield-bar" class="progress-fill cyan" style="width: 100%"></div>
+              </div>
+              <div id="boss-ability-label" class="small-label"></div>
+            </div>
+            <div id="upgrade-incoming-banner" class="upgrade-incoming-banner hidden">
+              <div class="row-between">
+                <span id="upgrade-incoming-title">🚨 ¡MEJORA ENTRANTE! PREPARANDO CARTAS...</span>
+                <strong id="upgrade-incoming-count" class="amber-text">×1</strong>
+              </div>
+              <div class="progress-bar small"><div id="upgrade-incoming-bar" class="progress-fill amber" style="width: 100%"></div></div>
+            </div>
+            <div id="toast-banner" class="toast-banner hidden"></div>
+          </div>
+
+          <div class="hud-right-cluster">
+            <button type="button" id="btn-minimap" class="minimap-card" aria-label="Abrir mapa completo">
+              <canvas id="minimap-canvas" width="228" height="148"></canvas>
+              <span class="minimap-caption">🗺 MAPA [M]</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="hud-bottom-row">
+          <div id="touch-left-slot">
+            <div id="joystick-zone" class="joystick-base" aria-label="Palanca de movimiento">
+              <div class="joy-ring"></div>
+              <span class="joy-arrow top">▲</span>
+              <span class="joy-arrow bottom">▼</span>
+              <span class="joy-arrow left">◀</span>
+              <span class="joy-arrow right">▶</span>
+              <div id="joystick-knob" class="joystick-knob"></div>
+            </div>
+            <div id="pc-controls-hint" class="pc-hint hidden">
+              PC: [A W S D] Mover • [ESPACIO] Disparar • [E] Entrar al Lab • [M] Mapa
+            </div>
+          </div>
+
+          <div class="hud-bottom-right">
+            <button type="button" id="btn-interact-lab" class="interact-lab-btn hidden">
+              <span>⚗</span>
+              <div>
+                <div id="interact-lab-code">[E] ENTRAR A LAB ALFA</div>
+                <div id="interact-lab-title" class="small-label">Tabla Periódica</div>
+              </div>
+            </button>
+            <div id="nearest-lab-pill" class="nearest-lab-pill">LAB ALFA: 110m</div>
+            <button type="button" id="fire-btn" class="fire-btn" aria-label="Disparar arma">
+              <span class="fire-icon">⚡</span>
+              <span id="fire-btn-label" class="fire-text">FUEGO</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Mission Briefing Overlay -->
+      <div id="briefing-modal" class="modal-backdrop">
+        <div class="modal-panel briefing-panel">
+          <div class="briefing-left">
+            <img src="./assets/mission-banner.jpg" alt="MetalChem Outpost" class="briefing-banner" />
+            <div class="briefing-brand-box">
+              <h1 class="brand-title">METALCHEM</h1>
+              <div id="briefing-tier-label" class="emerald-text small-label">Nivel 1 (Z 1–20) • Vence a Dalton para ampliar</div>
+              <div id="cloud-status-row" class="cloud-status-row">
+                <img id="cloud-user-avatar" class="user-avatar hidden" alt="Avatar Google" referrerpolicy="no-referrer" />
+                <span id="cloud-status-badge" class="small-label muted-label">Conectando con Google...</span>
+                <button type="button" id="btn-google-signin" class="btn-outline cyan small hidden">Iniciar con Google</button>
+              </div>
+            </div>
+          </div>
+          <div class="briefing-right">
+            <div id="briefing-auth-warning" class="auth-warning-box hidden">
+              ⚠ Inicia sesión con Google para guardar tu progreso (oleada, puntos, logros y elementos) entre Web y APK y entrar al ranking global.
+            </div>
+            <div id="briefing-saved-box" class="saved-box hidden"></div>
+            <p id="briefing-desc" class="muted-copy briefing-summary">
+              Resiste hordas (Zombies → Aliens → Vampiros → Robots), recoge elementos químicos y derrota a Dalton (Ol. 10), Schrödinger (Ol. 20), Bohr (Ol. 30), Alfred Nobel (Ol. 40) y Profe Fer (Ol. 50).
+            </p>
+            <div class="briefing-section-card">
+              <div class="amber-text small-label">DISPOSITIVO Y CÁMARA</div>
+              <div class="mode-toggle-row">
+                <button type="button" id="btn-mode-celular" class="mode-btn active">📱 Celular</button>
+                <button type="button" id="btn-mode-pc" class="mode-btn">⌨ PC / Teclado</button>
+              </div>
+              <div class="preset-block">
+                <div class="row-between">
+                  <span class="cyan-text small-label">CAMPO VISUAL (<span id="lbl-briefing-cam-mode">CELULAR</span>)</span>
+                  <span id="lbl-briefing-cam-val" class="small-label muted-label">Óptima (100%)</span>
+                </div>
+                <div class="preset-row">
+                  <button type="button" class="preset-btn" data-briefing-cam="0.78">🔭 Amplia</button>
+                  <button type="button" class="preset-btn active" data-briefing-cam="1.0">🎯 Óptima</button>
+                  <button type="button" class="preset-btn" data-briefing-cam="1.22">🔍 Cercana</button>
+                </div>
+              </div>
+            </div>
+            <div class="briefing-actions-primary">
+              <button type="button" id="btn-start-mission" class="btn-emerald grow">▶ ¡INICIAR!</button>
+              <button type="button" id="btn-new-mission" class="btn-outline orange hidden">NUEVA</button>
+            </div>
+            <div class="briefing-actions-secondary">
+              <button type="button" id="btn-briefing-coop" class="btn-outline amber">👥 CO-OP</button>
+              <button type="button" id="btn-briefing-heroes" class="btn-outline cyan">🧬 HÉROES</button>
+              <button type="button" id="btn-briefing-ranking" class="btn-outline emerald">🏆 RANKING</button>
+              <button type="button" id="btn-briefing-settings" class="btn-outline">⚙ AJUSTES</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Game Over Overlay -->
+      <div id="gameover-modal" class="modal-backdrop hidden">
+        <div class="modal-panel gameover-panel">
+          <h2 class="crimson-text">MISIÓN FALLIDA</h2>
+          <p id="gameover-stats" class="muted-copy center-text"></p>
+          <button type="button" id="btn-retry-mission" class="btn-amber full">↻ REINTENTAR (OLEADA 1)</button>
+          <button type="button" id="btn-gameover-ranking" class="btn-outline emerald full">🏆 VER RANKING EN VIVO</button>
+        </div>
+      </div>
+
+      <!-- Co-op Mandatory Pause While Teammates Choose Upgrades -->
+      <div id="coop-upgrade-wait-banner" class="coop-upgrade-wait-banner hidden" aria-live="polite">
+        <div class="coop-upgrade-wait-title">⏸ PARTIDA EN PAUSA — MEJORAS EN CURSO</div>
+        <div id="coop-upgrade-wait-names" class="coop-upgrade-wait-names">Esperando a tus compañeros...</div>
+        <div class="coop-upgrade-wait-sub">El combate continuará automáticamente cuando todos elijan su mejora.</div>
+      </div>
+
+      <!-- Upgrade 3-Card Draft -->
+      <div id="upgrade-modal" class="modal-backdrop hidden">
+        <div class="modal-panel upgrade-panel">
+          <div class="row-between">
+            <h2 id="upgrade-modal-title" class="amber-text">✨ MEJORA DE PERSONAJE — NIVEL 1</h2>
+            <span class="rarity-badge" style="background:#FFB300">ELIGE 1 CARTA</span>
+          </div>
+          <p id="upgrade-modal-sub" class="muted-copy center-text"></p>
+          <div id="upgrade-cards-grid" class="upgrade-cards-grid"></div>
+        </div>
+      </div>
+
+      <!-- Full Tactical Map Modal -->
+      <div id="fullmap-modal" class="modal-backdrop hidden">
+        <div class="modal-panel fullmap-panel">
+          <div class="row-between">
+            <h2 class="amber-text">MAPA TÁCTICO DE LA SELVA</h2>
+            <button type="button" id="btn-close-fullmap" class="btn-icon">✕</button>
+          </div>
+          <div class="fullmap-body">
+            <canvas id="fullmap-canvas" width="900" height="600"></canvas>
+            <div class="fullmap-sidebar">
+              <div class="cyan-text small-label">LABORATORIOS Y DISTANCIA</div>
+              <div id="fullmap-labs-list" class="fullmap-labs-list"></div>
+              <div class="muted-label small-label">● Blanco: Tú • ● Cian claro: Aliados • ● Rojo: Zombies • ● Grande: Jefe • ● Cian: Elemento</div>
+              <button type="button" id="btn-close-fullmap-cta" class="btn-amber full">CERRAR MAPA [M]</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Settings & Skills Modal (Auto-pauses game) -->
+      <div id="settings-modal" class="modal-backdrop hidden">
+        <div class="modal-panel settings-panel">
+          <div class="row-between settings-header-row">
+            <h2 class="amber-text">⚙ AJUSTES Y HABILIDADES (PAUSA)</h2>
+            <button type="button" id="btn-close-settings" class="btn-icon">✕</button>
+          </div>
+          <div class="tab-row">
+            <button type="button" id="tab-settings-controls" class="tab-btn active">CONTROLES Y AUDIO</button>
+            <button type="button" id="tab-settings-skills" class="tab-btn">HABILIDADES</button>
+          </div>
+          <div class="settings-body-wrap">
+            <div id="settings-tab-controls" class="settings-scroll">
+              <div class="lab-card settings-span-full">
+                <div class="row-between">
+                  <div class="amber-text small-label">DISPOSITIVO ACTIVO (ADAPTADO)</div>
+                  <span id="lbl-live-camera-info" class="cyan-text small-label">Vista: —</span>
+                </div>
+                <div class="mode-toggle-row">
+                  <button type="button" id="btn-set-celular" class="mode-btn">📱 Celular</button>
+                  <button type="button" id="btn-set-pc" class="mode-btn">⌨ PC / Teclado</button>
+                </div>
+              </div>
+
+              <div id="card-profile-celular" class="lab-card profile-card">
+                <div class="row-between">
+                  <span class="emerald-text small-label">📱 PERFIL CELULAR (TÁCTIL)</span>
+                  <span id="badge-profile-celular" class="profile-badge">ACTIVO</span>
+                </div>
+                <label class="slider-label">
+                  <span>Cámara en Celular (qué tanto se ve): <strong id="lbl-mobile-cam-zoom">100%</strong></span>
+                  <input id="rng-mobile-cam-zoom" type="range" min="0.70" max="1.40" step="0.05" value="1.0" />
+                </label>
+                <div class="preset-row">
+                  <button type="button" class="preset-btn" data-target="mobile" data-zoom="0.78">🔭 Amplia</button>
+                  <button type="button" class="preset-btn" data-target="mobile" data-zoom="1.0">🎯 Óptima</button>
+                  <button type="button" class="preset-btn" data-target="mobile" data-zoom="1.22">🔍 Cercana</button>
+                </div>
+                <label class="slider-label">
+                  <span>Tamaño botones táctiles (Palanca y Fuego): <strong id="lbl-btn-scale">100%</strong></span>
+                  <input id="rng-btn-scale" type="range" min="0.7" max="1.5" step="0.05" value="1.0" />
+                </label>
+                <label class="slider-label">
+                  <span>Tamaño del HUD en Celular: <strong id="lbl-mobile-hud-scale">90%</strong></span>
+                  <input id="rng-mobile-hud-scale" type="range" min="0.75" max="1.15" step="0.05" value="0.90" />
+                </label>
+                <label class="switch-row">
+                  <span>Disparo manual táctil (desactivar para auto-disparo)</span>
+                  <input id="chk-mobile-manual-fire" type="checkbox" checked />
+                </label>
+              </div>
+
+              <div id="card-profile-pc" class="lab-card profile-card hidden">
+                <div class="row-between">
+                  <span class="cyan-text small-label">⌨ PERFIL PC (PANTALLA Y RATÓN)</span>
+                  <span id="badge-profile-pc" class="profile-badge">INACTIVO</span>
+                </div>
+                <label class="slider-label">
+                  <span>Cámara en PC (qué tanto se ve): <strong id="lbl-pc-cam-zoom">100%</strong></span>
+                  <input id="rng-pc-cam-zoom" type="range" min="0.60" max="1.50" step="0.05" value="1.0" />
+                </label>
+                <div class="preset-row">
+                  <button type="button" class="preset-btn" data-target="pc" data-zoom="0.75">🔭 Táctica</button>
+                  <button type="button" class="preset-btn" data-target="pc" data-zoom="1.0">🎯 Óptima</button>
+                  <button type="button" class="preset-btn" data-target="pc" data-zoom="1.25">🔍 Inmersiva</button>
+                </div>
+                <label class="slider-label">
+                  <span>Tamaño del HUD en PC: <strong id="lbl-pc-hud-scale">100%</strong></span>
+                  <input id="rng-pc-hud-scale" type="range" min="0.80" max="1.25" step="0.05" value="1.0" />
+                </label>
+                <div class="small-label muted-label">APUNTADO EN PC</div>
+                <div class="mode-toggle-row">
+                  <button type="button" id="btn-pc-aim-mouse" class="mode-btn">🖱 Ratón</button>
+                  <button type="button" id="btn-pc-aim-auto" class="mode-btn">🎯 Auto-apuntado</button>
+                </div>
+                <label class="switch-row">
+                  <span>Disparo manual con clic / Espacio (desactivar para auto-disparo)</span>
+                  <input id="chk-pc-manual-fire" type="checkbox" checked />
+                </label>
+                <label class="switch-row">
+                  <span>Mostrar guía de teclas en pantalla</span>
+                  <input id="chk-pc-hints" type="checkbox" checked />
+                </label>
+              </div>
+
+              <div class="settings-right-col">
+                <div class="lab-card">
+                  <div class="amber-text small-label">🎨 ESTILO Y PERSONALIZACIÓN VISUAL</div>
+                  <div id="hero-style-row" class="preset-row">
+                    <button type="button" class="preset-btn style-btn" data-hero-style="CLASSIC">🟢 Clásico</button>
+                    <button type="button" class="preset-btn style-btn" data-hero-style="NEON_CYBER">🔵 Neón</button>
+                    <button type="button" class="preset-btn style-btn" data-hero-style="CRIMSON_VANGUARD">🔴 Carmesí</button>
+                    <button type="button" class="preset-btn style-btn" data-hero-style="SOLAR_GOLD">🟡 Oro</button>
+                  </div>
+                </div>
+                <div class="lab-card">
+                  <div class="cyan-text small-label">AUDIO Y BANDA SONORA</div>
+                  <label class="switch-row">
+                    <span>Música (Selva / Jefes)</span>
+                    <input id="chk-music-enabled" type="checkbox" checked />
+                  </label>
+                  <label class="slider-label">
+                    <span>Volumen música: <strong id="lbl-music-vol">65%</strong></span>
+                    <input id="rng-music-vol" type="range" min="0" max="1" step="0.05" value="0.65" />
+                  </label>
+                  <label class="switch-row">
+                    <span>Efectos de sonido (SFX)</span>
+                    <input id="chk-sfx-enabled" type="checkbox" checked />
+                  </label>
+                  <label class="slider-label">
+                    <span>Volumen SFX: <strong id="lbl-sfx-vol">75%</strong></span>
+                    <input id="rng-sfx-vol" type="range" min="0" max="1" step="0.05" value="0.75" />
+                  </label>
+                </div>
+                <div class="lab-card">
+                  <div class="row-between">
+                    <div>
+                      <div class="emerald-text small-label">CUENTA GOOGLE Y NUBE</div>
+                      <div id="settings-account-label" class="muted-copy">Sin sesión de Google</div>
+                    </div>
+                    <div class="row-gap">
+                      <button type="button" id="btn-settings-google-signin" class="btn-outline cyan small hidden">Iniciar con Google</button>
+                      <button type="button" id="btn-settings-signout" class="btn-outline crimson small hidden">Cerrar sesión</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div id="settings-tab-skills" class="settings-scroll hidden"></div>
+
+            <div id="settings-scrollbar-rail" class="custom-scroll-rail" aria-label="Barra de desplazamiento de ajustes">
+              <button type="button" id="btn-settings-scroll-up" class="scroll-step-btn" aria-label="Desplazar arriba">▲</button>
+              <div id="settings-scrollbar-track" class="custom-scroll-track">
+                <div id="settings-scrollbar-thumb" class="custom-scroll-thumb"></div>
+              </div>
+              <button type="button" id="btn-settings-scroll-down" class="scroll-step-btn" aria-label="Desplazar abajo">▼</button>
+            </div>
+          </div>
+          <button type="button" id="btn-resume-settings" class="btn-emerald full settings-resume-btn">▶ REANUDAR COMBATE</button>
+        </div>
+      </div>
+
+      <!-- Global Live Ranking Modal -->
+      <div id="ranking-modal" class="modal-backdrop hidden">
+        <div class="modal-panel ranking-panel">
+          <div class="row-between">
+            <h2 class="emerald-text">🏆 RANKING GLOBAL EN VIVO</h2>
+            <button type="button" id="btn-close-ranking" class="btn-icon">✕</button>
+          </div>
+          <div id="ranking-coop-notice" class="lab-card warn-card hidden">
+            👥 Estás en una sala Co-op: el ranking global no registra muertes ni puntaje en multijugador. Juega en solitario para subir en el ranking.
+          </div>
+          <div id="ranking-auth-gate" class="ranking-auth-gate hidden">
+            <div class="amber-text small-label">🔒 INICIO DE SESIÓN OBLIGATORIO</div>
+            <h3 class="ranking-gate-title">Inicia sesión con tu cuenta de Google</h3>
+            <p class="muted-copy center-text" style="max-width:460px">
+              El modo invitado local ha sido deshabilitado. Inicia sesión con Google para guardar tu partida en la nube entre navegador Web y Android APK, y competir en el Ranking Global en tiempo real.
+            </p>
+            <button type="button" id="btn-ranking-google-signin" class="btn-emerald">🔐 INICIAR SESIÓN CON GOOGLE</button>
+            <div id="ranking-auth-error" class="small-label crimson-text hidden"></div>
+          </div>
+          <div id="ranking-columns" class="ranking-columns">
+            <div class="ranking-profile-col">
+              <div class="amber-text small-label">MI PERFIL EN EL RANKING</div>
+              <p class="muted-copy">
+                Tu cuenta de Google tiene 1 registro en el ranking global ordenado por puntaje (Web y APK comparten la misma tabla en tiempo real).
+              </p>
+              <input id="ranking-name-input" class="tactical-input" type="text" maxlength="60" placeholder="Tu nombre visible en el ranking" autocomplete="off" />
+              <div class="lab-card" style="border-color:#00E5FF">
+                <div class="cyan-text small-label">PUNTAJE GLOBAL (SINCRONIZACIÓN EN VIVO)</div>
+                <strong id="ranking-my-kills" class="emerald-text" style="font-size:1.35rem">0 pts</strong>
+                <div id="ranking-my-meta" class="muted-label small-label">0 zombies • Oleada 1 • 0/118 elem</div>
+              </div>
+              <button type="button" id="btn-ranking-rename" class="btn-emerald full">ACTUALIZAR NOMBRE</button>
+              <div id="ranking-status-msg" class="small-label"></div>
+            </div>
+            <div class="ranking-list-col">
+              <div id="ranking-list-title" class="cyan-text small-label">TOP GLOBAL POR PUNTAJE (0)</div>
+              <div id="ranking-list-scroll" class="ranking-list-scroll"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Playable Boss Heroes Modal -->
+      <div id="heroes-modal" class="modal-backdrop hidden">
+        <div class="modal-panel heroes-panel">
+          <div class="row-between">
+            <h2 class="cyan-text">🧬 PERSONAJES JUGABLES Y HABILIDADES DE JEFE</h2>
+            <button type="button" id="btn-close-heroes" class="btn-icon">✕</button>
+          </div>
+          <div id="heroes-unlock-banner" class="lab-card hidden"></div>
+          <div id="heroes-grid" class="heroes-grid"></div>
+        </div>
+      </div>
+
+      <!-- Co-op Multiplayer Lobby Modal -->
+      <div id="coop-modal" class="modal-backdrop hidden">
+        <div class="modal-panel coop-panel">
+          <div class="row-between">
+            <h2 class="amber-text">👥 MULTIJUGADOR CO-OP (MUNDO APARTE)</h2>
+            <button type="button" id="btn-close-coop" class="btn-icon">✕</button>
+          </div>
+          <div class="lab-card">
+            <div class="row-between">
+              <span class="cyan-text small-label">TRANSPORTE Y ESTADO</span>
+              <div class="row-gap">
+                <span id="coop-room-phase-badge" class="profile-badge">EN ESPERA</span>
+                <span id="coop-transport-badge" class="profile-badge">LOCAL</span>
+              </div>
+            </div>
+            <p id="coop-room-status-box" class="muted-copy">
+              Juega en línea desde distintos dispositivos (iPhone, Android o PC) solo compartiendo el código de sala. Crea un mundo nuevo desde Oleada 1 sin afectar tu ranking individual.
+            </p>
+          </div>
+
+          <div id="coop-lobby-controls" class="coop-lobby-controls">
+            <label class="slider-label">
+              <span class="small-label muted-label">TU NOMBRE EN EL ESCUADRÓN</span>
+              <input id="coop-name-input" class="tactical-input" type="text" maxlength="40" placeholder="Tu nombre (Ej: Soldado Alfa)" autocomplete="off" />
+            </label>
+            <button type="button" id="btn-coop-create" class="btn-emerald full">⚡ CREAR SALA (SALA DE ESPERA)</button>
+            <div class="coop-join-row">
+              <input id="coop-code-input" class="tactical-input coop-code-input" type="text" maxlength="12" placeholder="CÓDIGO (EJ: CHEM42)" autocomplete="off" />
+              <button type="button" id="btn-coop-join" class="btn-cyan">UNIRSE</button>
+            </div>
+          </div>
+
+          <div id="coop-active-room-card" class="lab-card success-card hidden">
+            <div class="row-between">
+              <div>
+                <div class="small-label muted-label">CÓDIGO DE SALA ACTIVA</div>
+                <div id="coop-room-code-display" class="coop-code-pill">------</div>
+              </div>
+              <div class="coop-active-meta">
+                <span id="coop-role-badge" class="rarity-badge" style="background:#FFB300">ANFITRIÓN</span>
+                <button type="button" id="btn-coop-copy-link" class="btn-outline cyan small">🔗 COPIAR ENLACE</button>
+              </div>
+            </div>
+            <div id="coop-waiting-hint" class="lab-card warn-card">
+              ⏳ Sala de espera: la partida aún no inicia y nadie recibe daño hasta que el anfitrión pulse Iniciar.
+            </div>
+            <div class="cyan-text small-label">ESCUADRÓN EN SALA (MUNDO CO-OP DESDE CERO)</div>
+            <div id="coop-players-list" class="coop-players-list"></div>
+            <div class="row-gap">
+              <button type="button" id="btn-coop-start-match" class="btn-emerald grow hidden">⚡ INICIAR PARTIDA CO-OP</button>
+              <button type="button" id="btn-coop-ready" class="btn-cyan grow hidden">✓ ESTOY LISTO</button>
+              <button type="button" id="btn-coop-play" class="btn-emerald grow hidden">▶ VOLVER AL COMBATE</button>
+              <button type="button" id="btn-coop-leave" class="btn-outline crimson">SALIR DE SALA</button>
+            </div>
+          </div>
+
+          <div id="coop-error-msg" class="small-label hidden"></div>
+        </div>
+      </div>
+
+      <!-- Isolated Laboratory Modal -->
+      <div id="lab-modal" class="modal-backdrop hidden"></div>
+    </div>
+
+    <script type="module" src="./js/app.js"></script>
+  </body>
+</html>

@@ -27,64 +27,63 @@ service cloud.firestore {
       return resource.data;
     }
 
-    function isValidZombieRecord(data, userId) {
-      return data.userId is string &&
-             data.userId == userId &&
-             data.playerName is string &&
-             data.playerName.size() >= 1 &&
-             data.playerName.size() <= 40 &&
-             data.zombiesKilled is int &&
-             data.zombiesKilled >= 0 &&
-             data.zombiesKilled <= 1000000 &&
-             data.waveReached is int &&
-             data.waveReached >= 1 &&
-             data.waveReached <= 10000 &&
+    function isValidLeaderboardEntry(data, playerId) {
+      return data.keys().hasAll([
+               'uid', 'displayName', 'score', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'uid', 'displayName', 'photoURL', 'score',
+               'zombiesKilled', 'waveReached', 'elementsUnlocked',
+               'createdAt', 'updatedAt'
+             ]) &&
+             data.uid is string &&
+             data.uid == playerId &&
+             data.displayName is string &&
+             data.displayName.size() >= 1 &&
+             data.displayName.size() <= 60 &&
+             (!('photoURL' in data) || data.photoURL == null || (data.photoURL is string && data.photoURL.size() <= 500)) &&
              data.score is int &&
              data.score >= 0 &&
              data.score <= 100000000 &&
-             data.elementsUnlocked is int &&
-             data.elementsUnlocked >= 0 &&
-             data.elementsUnlocked <= 118 &&
+             (!('zombiesKilled' in data) || (data.zombiesKilled is int && data.zombiesKilled >= 0 && data.zombiesKilled <= 1000000)) &&
+             (!('waveReached' in data) || (data.waveReached is int && data.waveReached >= 1 && data.waveReached <= 10000)) &&
+             (!('elementsUnlocked' in data) || (data.elementsUnlocked is int && data.elementsUnlocked >= 0 && data.elementsUnlocked <= 118)) &&
              data.createdAt is timestamp &&
              data.createdAt <= request.time &&
              data.updatedAt is timestamp &&
              data.updatedAt <= request.time;
     }
 
-    function isValidGlobalRankEntry(data, playerId) {
+    function isValidUserProgress(data, userId) {
       return data.keys().hasAll([
-               'userId', 'playerName', 'zombiesKilled',
-               'waveReached', 'score', 'elementsUnlocked',
-               'createdAt', 'updatedAt'
-             ]) &&
-             data.keys().hasOnly([
-               'userId', 'playerName', 'zombiesKilled',
-               'waveReached', 'score', 'elementsUnlocked',
-               'createdAt', 'updatedAt'
-             ]) &&
-             isValidZombieRecord(data, playerId);
-    }
-
-    function isValidPlayerProgress(data, userId) {
-      return data.keys().hasAll([
-               'userId', 'collectedElements', 'currentWave',
+               'uid', 'collectedElements', 'currentWave',
                'bossesDefeatedCount', 'lastClearedBossWave', 'score',
                'enemiesDefeated', 'upgradeTier', 'nextUpgradeKillsTarget',
                'speedMultiplier', 'damageMultiplier', 'fireRateMultiplier',
                'luckBonus', 'bonusMaxHp', 'shield', 'acquiredUpgrades', 'updatedAt'
              ]) &&
              data.keys().hasOnly([
-               'userId', 'collectedElements', 'currentWave',
+               'uid', 'displayName', 'photoURL',
+               'collectedElements', 'currentWave',
                'bossesDefeatedCount', 'lastClearedBossWave', 'score',
                'enemiesDefeated', 'upgradeTier', 'nextUpgradeKillsTarget',
                'speedMultiplier', 'damageMultiplier', 'fireRateMultiplier',
-               'luckBonus', 'bonusMaxHp', 'shield', 'acquiredUpgrades',
-               'unlockedBossHeroes', 'activeHero', 'updatedAt'
+               'luckBonus', 'bonusMaxHp', 'shield',
+               'bulletSizeMultiplier', 'multiShotCount', 'pierceChance',
+               'daltonShotCount', 'daltonShieldCooldownReductionMs',
+               'schroCatCount', 'schroBlastScale', 'schroTrackingBoost',
+               'bohrElectronCount', 'bohrSpinBoost', 'bohrBoltCount',
+               'nobelVolleyCount', 'nobelBlastScale',
+               'ferHeartCount', 'ferHeartPower', 'pendingUpgradeCount',
+               'acquiredUpgrades', 'unlockedBossHeroes', 'activeHero', 'updatedAt'
              ]) &&
-             data.userId is string &&
-             data.userId == userId &&
+             data.uid is string &&
+             data.uid == userId &&
+             (!('displayName' in data) || data.displayName == null || (data.displayName is string && data.displayName.size() <= 60)) &&
+             (!('photoURL' in data) || data.photoURL == null || (data.photoURL is string && data.photoURL.size() <= 500)) &&
              data.collectedElements is list &&
              data.collectedElements.size() <= 118 &&
+             (data.collectedElements.size() == 0 || data.collectedElements[0] is string) &&
              data.currentWave is int &&
              data.currentWave >= 1 &&
              data.currentWave <= 10000 &&
@@ -110,10 +109,10 @@ service cloud.firestore {
              data.speedMultiplier >= 1.0 &&
              data.speedMultiplier <= 2.5 &&
              data.damageMultiplier is number &&
-             data.damageMultiplier >= 1.0 &&
+             data.damageMultiplier >= 0.5 &&
              data.damageMultiplier <= 3.0 &&
              data.fireRateMultiplier is number &&
-             data.fireRateMultiplier >= 1.0 &&
+             data.fireRateMultiplier >= 0.4 &&
              data.fireRateMultiplier <= 2.5 &&
              data.luckBonus is number &&
              data.luckBonus >= 0.0 &&
@@ -123,79 +122,69 @@ service cloud.firestore {
              data.bonusMaxHp <= 500 &&
              data.shield is int &&
              data.shield >= 0 &&
-             data.shield <= 100 &&
+             data.shield <= 120 &&
+             (!('bulletSizeMultiplier' in data) || (data.bulletSizeMultiplier is number && data.bulletSizeMultiplier >= 1.0 && data.bulletSizeMultiplier <= 3.0)) &&
+             (!('multiShotCount' in data) || (data.multiShotCount is int && data.multiShotCount >= 1 && data.multiShotCount <= 5)) &&
+             (!('pierceChance' in data) || (data.pierceChance is number && data.pierceChance >= 0.0 && data.pierceChance <= 0.95)) &&
+             (!('daltonShotCount' in data) || (data.daltonShotCount is int && data.daltonShotCount >= 3 && data.daltonShotCount <= 5)) &&
+             (!('daltonShieldCooldownReductionMs' in data) || (data.daltonShieldCooldownReductionMs is int && data.daltonShieldCooldownReductionMs >= 0 && data.daltonShieldCooldownReductionMs <= 25000)) &&
+             (!('schroCatCount' in data) || (data.schroCatCount is int && data.schroCatCount >= 1 && data.schroCatCount <= 3)) &&
+             (!('schroBlastScale' in data) || (data.schroBlastScale is number && data.schroBlastScale >= 1.0 && data.schroBlastScale <= 2.5)) &&
+             (!('schroTrackingBoost' in data) || (data.schroTrackingBoost is number && data.schroTrackingBoost >= 1.0 && data.schroTrackingBoost <= 2.5)) &&
+             (!('bohrElectronCount' in data) || (data.bohrElectronCount is int && data.bohrElectronCount >= 4 && data.bohrElectronCount <= 7)) &&
+             (!('bohrSpinBoost' in data) || (data.bohrSpinBoost is number && data.bohrSpinBoost >= 1.0 && data.bohrSpinBoost <= 2.5)) &&
+             (!('bohrBoltCount' in data) || (data.bohrBoltCount is int && data.bohrBoltCount >= 2 && data.bohrBoltCount <= 4)) &&
+             (!('nobelVolleyCount' in data) || (data.nobelVolleyCount is int && data.nobelVolleyCount >= 1 && data.nobelVolleyCount <= 3)) &&
+             (!('nobelBlastScale' in data) || (data.nobelBlastScale is number && data.nobelBlastScale >= 1.0 && data.nobelBlastScale <= 2.5)) &&
+             (!('ferHeartCount' in data) || (data.ferHeartCount is int && data.ferHeartCount >= 3 && data.ferHeartCount <= 5)) &&
+             (!('ferHeartPower' in data) || (data.ferHeartPower is number && data.ferHeartPower >= 1.0 && data.ferHeartPower <= 2.5)) &&
+             (!('pendingUpgradeCount' in data) || (data.pendingUpgradeCount is int && data.pendingUpgradeCount >= 0 && data.pendingUpgradeCount <= 50)) &&
              data.acquiredUpgrades is list &&
              data.acquiredUpgrades.size() <= 200 &&
-             (!('unlockedBossHeroes' in data) || (data.unlockedBossHeroes is list && data.unlockedBossHeroes.size() <= 10)) &&
+             (data.acquiredUpgrades.size() == 0 || data.acquiredUpgrades[0] is string) &&
+             (!('unlockedBossHeroes' in data) || (data.unlockedBossHeroes is list && data.unlockedBossHeroes.size() <= 10 && (data.unlockedBossHeroes.size() == 0 || data.unlockedBossHeroes[0] is string))) &&
              (!('activeHero' in data) || (data.activeHero is string && data.activeHero.size() >= 1 && data.activeHero.size() <= 32)) &&
              data.updatedAt is timestamp &&
              data.updatedAt <= request.time;
     }
 
-    // Shared real-time ranking: one entry per authenticated player, readable by all players,
-    // no deletion allowed, playerName can be renamed, and zombiesKilled cannot decrease.
-    match /ranking/{playerId} {
+    // Global real-time leaderboard sorted by score descending (requires Google Sign-In)
+    match /leaderboard/{playerId} {
       allow get: if isSignedIn() && isValidId(playerId);
       allow list: if isSignedIn() &&
-                     resource.data.zombiesKilled >= 0;
+                     resource.data.score >= 0;
 
       allow create: if isOwner(playerId) &&
                        isValidId(playerId) &&
-                       isValidGlobalRankEntry(incoming(), playerId);
+                       isValidLeaderboardEntry(incoming(), playerId);
 
       allow update: if isOwner(playerId) &&
                        isValidId(playerId) &&
-                       incoming().userId == existing().userId &&
+                       incoming().uid == existing().uid &&
                        incoming().createdAt == existing().createdAt &&
-                       incoming().zombiesKilled >= existing().zombiesKilled &&
+                       incoming().score >= existing().score &&
+                       (!('zombiesKilled' in existing()) || !('zombiesKilled' in incoming()) || incoming().zombiesKilled >= existing().zombiesKilled) &&
                        incoming().diff(existing()).affectedKeys().hasOnly([
-                         'playerName', 'zombiesKilled', 'waveReached',
-                         'score', 'elementsUnlocked', 'updatedAt'
+                         'displayName', 'photoURL', 'score',
+                         'zombiesKilled', 'waveReached', 'elementsUnlocked', 'updatedAt'
                        ]) &&
-                       isValidGlobalRankEntry(incoming(), playerId);
+                       isValidLeaderboardEntry(incoming(), playerId);
 
       allow delete: if false;
     }
 
-    match /users/{userId}/zombie_records/{recordId} {
-      allow get: if isOwner(userId) && isValidId(recordId);
-      allow list: if isOwner(userId);
-
-      allow create: if isOwner(userId) &&
-                       isValidId(recordId) &&
-                       incoming().keys().hasAll([
-                         'userId', 'playerName', 'zombiesKilled',
-                         'waveReached', 'score', 'elementsUnlocked',
-                         'createdAt', 'updatedAt'
-                       ]) &&
-                       incoming().keys().hasOnly([
-                         'userId', 'playerName', 'zombiesKilled',
-                         'waveReached', 'score', 'elementsUnlocked',
-                         'createdAt', 'updatedAt'
-                       ]) &&
-                       isValidZombieRecord(incoming(), userId);
-
-      allow update: if isOwner(userId) &&
-                       isValidId(recordId) &&
-                       incoming().userId == existing().userId &&
-                       incoming().zombiesKilled == existing().zombiesKilled &&
-                       incoming().waveReached == existing().waveReached &&
-                       incoming().score == existing().score &&
-                       incoming().elementsUnlocked == existing().elementsUnlocked &&
-                       incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['playerName', 'updatedAt']) &&
-                       isValidZombieRecord(incoming(), userId);
-
-      allow delete: if isOwner(userId) && isValidId(recordId);
-    }
-
-    match /users/{userId}/progress/{progressId} {
-      allow get: if isOwner(userId) && progressId == 'current';
+    // Authenticated player cloud progress directly under users/{uid} (cross-platform Web + Android APK)
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
       allow list: if false;
-      allow create, update: if isOwner(userId) &&
-                               progressId == 'current' &&
-                               isValidPlayerProgress(incoming(), userId);
-      allow delete: if isOwner(userId) && progressId == 'current';
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProgress(incoming(), userId);
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().uid == existing().uid &&
+                       isValidUserProgress(incoming(), userId);
+      allow delete: if isOwner(userId) && isValidId(userId);
     }
 
     function isValidRoomId(roomId) {
@@ -216,9 +205,9 @@ service cloud.firestore {
                'roomCode', 'hostId', 'hostName', 'status',
                'waveNumber', 'waveRemainingToSpawn', 'bossesDefeatedCount',
                'lastClearedBossWave', 'enemiesDefeated', 'score',
-               'worldTick', 'collectedElements',
-               'unlockedBossHeroes', 'bannerAnnouncement',
-               'enemiesJson', 'projectilesJson', 'pickupsJson', 'explosionsJson',
+               'worldTick', 'teamUpgradeRound', 'coopUpgradePaused', 'coopWaitingNames',
+               'collectedElements', 'unlockedBossHeroes', 'bannerAnnouncement',
+               'enemiesJson', 'projectilesJson', 'hazardsJson', 'pickupsJson', 'explosionsJson',
                'createdAt', 'updatedAt'
              ]) &&
              data.roomCode is string && data.roomCode == roomId &&
@@ -232,11 +221,15 @@ service cloud.firestore {
              data.enemiesDefeated is int && data.enemiesDefeated >= 0 && data.enemiesDefeated <= 1000000 &&
              data.score is int && data.score >= 0 && data.score <= 100000000 &&
              data.worldTick is int && data.worldTick >= 0 &&
+             (!('teamUpgradeRound' in data) || (data.teamUpgradeRound is int && data.teamUpgradeRound >= 0 && data.teamUpgradeRound <= 500)) &&
+             (!('coopUpgradePaused' in data) || data.coopUpgradePaused is bool) &&
+             (!('coopWaitingNames' in data) || (data.coopWaitingNames is list && data.coopWaitingNames.size() <= 10 && (data.coopWaitingNames.size() == 0 || data.coopWaitingNames[0] is string))) &&
              data.collectedElements is list && data.collectedElements.size() <= 118 &&
              data.unlockedBossHeroes is list && data.unlockedBossHeroes.size() <= 10 &&
              data.bannerAnnouncement is string && data.bannerAnnouncement.size() <= 180 &&
              data.enemiesJson is string && data.enemiesJson.size() <= 250000 &&
              data.projectilesJson is string && data.projectilesJson.size() <= 250000 &&
+             (!('hazardsJson' in data) || (data.hazardsJson is string && data.hazardsJson.size() <= 50000)) &&
              data.pickupsJson is string && data.pickupsJson.size() <= 50000 &&
              data.explosionsJson is string && data.explosionsJson.size() <= 50000 &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
@@ -256,6 +249,7 @@ service cloud.firestore {
                'x', 'y', 'vx', 'vy', 'aimAngleRad', 'facingRight',
                'hp', 'maxHp', 'shield', 'heroShieldActive', 'heroShieldHp', 'heroShieldMaxHp',
                'muzzleFlashMs', 'walkAnimPhase', 'kills', 'alive', 'ready',
+               'awaitingUpgrade', 'pendingUpgradeCount',
                'pendingShotsJson', 'claimPickupIdsJson', 'updatedAt'
              ]) &&
              data.userId is string && data.userId == playerId &&
@@ -279,6 +273,8 @@ service cloud.firestore {
              data.kills is int && data.kills >= 0 && data.kills <= 1000000 &&
              data.alive is bool &&
              data.ready is bool &&
+             (!('awaitingUpgrade' in data) || data.awaitingUpgrade is bool) &&
+             (!('pendingUpgradeCount' in data) || (data.pendingUpgradeCount is int && data.pendingUpgradeCount >= 0 && data.pendingUpgradeCount <= 50)) &&
              data.pendingShotsJson is string && data.pendingShotsJson.size() <= 32000 &&
              data.claimPickupIdsJson is string && data.claimPickupIdsJson.size() <= 8000 &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;

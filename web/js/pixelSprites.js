@@ -443,3 +443,293 @@ export function getPixelBushSprite() {
     f: '#FFF59D', // Little wildflower dot in shrub
   });
 }
+
+// ---------------------------------------------------------------------------
+// 4. PHASE 2 ALIEN UFO SPRITE (matches uploaded UFO alien reference)
+//    Tall translucent cyan dome, green alien with dark-teal almond eyes,
+//    silver/grey UFO saucer with yellow porthole lights & 3 dark landing legs.
+// ---------------------------------------------------------------------------
+const ALIEN_UFO_FRAMES = [
+  [
+    '.......kkkkkk.......',
+    '.....kkcccccckk.....',
+    '....kccCCcccccck....',
+    '...kccCcgggggccck...',
+    '..kccCcgggggggccck..',
+    '..kccCggeegggeegck..',
+    '..kccCgeeeeggeeeck..',
+    '..kccCgeEeeegEeeck..',
+    '..kccCgggeegggggck..',
+    '..kcccgggggggggcck..',
+    '..kcccckggggkcccck..',
+    '..kcccgkkkkkggccck..',
+    '..kcckggggggggkcck..',
+    '.kkkkkkkkkkkkkkkkkk.',
+    'kssssssyyyyyyssssssk',
+    '.kssyyssyyssyyssyyk.',
+    '.kkkkkkkkkkkkkkkkkk.',
+    '..kmmmmmmmmmmmmmmk..',
+    '...kkmmmmmmmmmmkk...',
+    '..kdk....kk....kdk..',
+    '.kdk.....kk.....kdk.',
+    '.kk......kk......kk.',
+  ],
+  [
+    '.......kkkkkk.......',
+    '.....kkcccccckk.....',
+    '....kccCCcccccck....',
+    '...kccCcgggggccck...',
+    '..kccCcgggggggccck..',
+    '..kccCggeegggeegck..',
+    '..kccCgeeeeggeeeck..',
+    '..kccCgeEeeegEeeck..',
+    '..kccCgggeegggggck..',
+    '..kcccgggggggggcck..',
+    '..kcccckggggkcccck..',
+    '..kcccgkkkkkggccck..',
+    '..kcckggggggggkcck..',
+    '.kkkkkkkkkkkkkkkkkk.',
+    'kssssyysyssyysyssssk',
+    '.kssyyyyssssyyyyssk.',
+    '.kkkkkkkkkkkkkkkkkk.',
+    '..kmmmmmmmmmmmmmmk..',
+    '...kkmmmmmmmmmmkk...',
+    '..kdk....kk....kdk..',
+    '.kdk.....kk.....kdk.',
+    '.kk......kk......kk.',
+  ],
+];
+
+const ALIEN_UFO_PALETTES = {
+  ZOMBIE_SOLDIER: {
+    k: '#11161C',
+    c: '#8AE8FA', // Translucent cyan dome
+    C: '#D6F9FF', // Glass dome highlight
+    g: '#2DB55D', // Green alien skin
+    e: '#0C4759', // Dark-teal almond eye outer
+    E: '#19748D', // Eye inner sheen
+    s: '#D5DCE2', // Silver saucer top rim
+    m: '#90A0AB', // Saucer lower metallic hull
+    y: '#FFD026', // Yellow porthole lights
+    d: '#45545E', // Landing legs
+  },
+  TOXIC_ZOMBIE: {
+    k: '#11161C',
+    c: '#9CF5C8',
+    C: '#E5FFF2',
+    g: '#64DD17',
+    e: '#0B463A',
+    E: '#14806A',
+    s: '#CFD8DC',
+    m: '#7E9187',
+    y: '#C6FF00',
+    d: '#3E4D46',
+  },
+  SPITTER_ZOMBIE: {
+    k: '#14111D',
+    c: '#9CE7FF',
+    C: '#E1F5FE',
+    g: '#43C57E',
+    e: '#311B5C',
+    E: '#5E35B1',
+    s: '#CFD8DC',
+    m: '#8A84A3',
+    y: '#EA80FC',
+    d: '#433E54',
+  },
+  FROST_ZOMBIE: {
+    k: '#0D1721',
+    c: '#A7F3FF',
+    C: '#FFFFFF',
+    g: '#4AD4B8',
+    e: '#0D3B5E',
+    E: '#1E6CA8',
+    s: '#E1EDF2',
+    m: '#89A4B3',
+    y: '#40E8FF',
+    d: '#415563',
+  },
+  HAZMAT_BOMBER: {
+    k: '#1A1310',
+    c: '#92E9FA',
+    C: '#E0FAFF',
+    g: '#2EB85E',
+    e: '#0C4759',
+    E: '#19748D',
+    s: '#D7CCC8',
+    m: '#8D7B74',
+    y: '#FF7043',
+    d: '#4E3E39',
+  },
+  KAMIKAZE_ZOMBIE: {
+    k: '#1C0E12',
+    c: '#FFA6B8',
+    C: '#FFE5EC',
+    g: '#2DB55D',
+    e: '#4A0D1C',
+    E: '#880E4F',
+    s: '#CFD8DC',
+    m: '#907A82',
+    y: '#FF3D57',
+    d: '#4A363D',
+  },
+  ZOMBIE_BRUTE: {
+    k: '#11161C',
+    c: '#7EE2FA',
+    C: '#D6F9FF',
+    g: '#22994D',
+    e: '#0A3C4C',
+    E: '#19748D',
+    s: '#B0BEC5',
+    m: '#607D8B',
+    y: '#FFB300',
+    d: '#37474F',
+  },
+};
+
+export function getAlienUfoPixelSprite(kind, frameIdx, flash = false) {
+  const f = frameIdx % 2;
+  const normalizedKind = ALIEN_UFO_PALETTES[kind] ? kind : 'ZOMBIE_SOLDIER';
+  const key = `alien_ufo_${normalizedKind}_${f}_${flash ? 'flash' : 'norm'}`;
+  let palette = ALIEN_UFO_PALETTES[normalizedKind];
+  if (flash) {
+    palette = Object.fromEntries(Object.keys(palette).map((ch) => [ch, '#FFFFFF']));
+  }
+  return bakeMatrix(key, ALIEN_UFO_FRAMES[f], palette);
+}
+
+// ---------------------------------------------------------------------------
+// 5. POST-ALFRED NOBEL ROBOT MECH SPRITE (matches uploaded crimson mech reference)
+//    Dark-plum crimson armor, angled shoulder horns, lime-green slanted eyes,
+//    stocky armored stance, and bright amber-gold jagged energy blade.
+// ---------------------------------------------------------------------------
+const ROBOT_MECH_FRAMES = [
+  [
+    '.k............kkk.....',
+    '.kG...k.......kLkk..k.',
+    '.kGk..kL......kLLk.kLk',
+    '.kGk..kk......kLLkkLk.',
+    '.kGG..kLk....kkkkkkLk.',
+    '.kGGk.kLLk..kkLLMMMMk.',
+    '.kmGGk.kMMkkMMLMMMMk..',
+    '.kmGGMk.kMMkMeekkeek..',
+    '.kmMMGk.kMMkMekeekeMk.',
+    '..kMMGkkkMMkMppkkppok.',
+    '..kMMMMMkkkkMMMMMMMk..',
+    '...kMMMMMMMMMkkMMMk...',
+    '....kMMMMMMMk..kMMMk..',
+    '....kMMLLLLMk..kMMMk..',
+    '...kMMkMMMMMk...kMMk..',
+    '...kMk.kMMMk....kMk...',
+    '..kLMk.kMMk.....kLMk..',
+    '..kMMk..........kMMk..',
+    '.kkkkk..........kkkkk.',
+    '......................',
+  ],
+  [
+    '.k.............kkk....',
+    '.kG...k........kLkk.k.',
+    '.kGk..kL.......kLLkkLk',
+    '.kGk..kk.......kLLkLk.',
+    '.kGG..kLk.....kkkkkLk.',
+    '.kGGk.kLLk...kkLLMMMk.',
+    '.kmGGk.kMMk.kMMLMMMMk.',
+    '.kmGGMk.kMMkMeekkeek..',
+    '.kmMMGk.kMMkMekeekeMk.',
+    '..kMMGkkkMMkMppkkppok.',
+    '..kMMMMMkkkkMMMMMMMk..',
+    '...kMMMMMMMMMkkMMMk...',
+    '....kMMMMMMMk..kMMMk..',
+    '....kMMLLLLMk..kMMMk..',
+    '...kMMkMMMMMk...kMMk..',
+    '....kMk.kMMMk...kMk...',
+    '....kLMk.kMMk...kLMk..',
+    '....kMMk........kMMk..',
+    '...kkkkk........kkkkk.',
+    '......................',
+  ],
+];
+
+const ROBOT_MECH_PALETTES = {
+  ZOMBIE_SOLDIER: {
+    k: '#260815', // Deep maroon-black outline
+    M: '#6E183C', // Crimson armor body
+    L: '#B72B60', // Lighter magenta armor plate highlight
+    m: '#4C1129', // Blade spine shadow
+    e: '#76FF03', // Bright lime-green slanted eyes
+    p: '#FF5287', // Pink faceplate cheek vents
+    o: '#FF9800', // Amber vent dot
+    G: '#FFB300', // Bright amber-gold jagged energy blade
+  },
+  TOXIC_ZOMBIE: {
+    k: '#161F0D',
+    M: '#33691E',
+    L: '#689F38',
+    m: '#1B3A10',
+    e: '#C6FF00',
+    p: '#76FF03',
+    o: '#FFD600',
+    G: '#76FF03',
+  },
+  SPITTER_ZOMBIE: {
+    k: '#1E0B2B',
+    M: '#5B1A7A',
+    L: '#9C27B0',
+    m: '#3A0E52',
+    e: '#00E5FF',
+    p: '#EA80FC',
+    o: '#FF80AB',
+    G: '#E040FB',
+  },
+  FROST_ZOMBIE: {
+    k: '#0C1C2E',
+    M: '#164E78',
+    L: '#2980B9',
+    m: '#0F3352',
+    e: '#00E5FF',
+    p: '#80DEEA',
+    o: '#FFFFFF',
+    G: '#40C4FF',
+  },
+  HAZMAT_BOMBER: {
+    k: '#29130B',
+    M: '#8C2D12',
+    L: '#D84315',
+    m: '#541908',
+    e: '#FFEA00',
+    p: '#FF9100',
+    o: '#FF3D00',
+    G: '#FFC400',
+  },
+  KAMIKAZE_ZOMBIE: {
+    k: '#2B060D',
+    M: '#9B1124',
+    L: '#E53935',
+    m: '#610915',
+    e: '#FFEA00',
+    p: '#FF5252',
+    o: '#FFEA00',
+    G: '#FF5722',
+  },
+  ZOMBIE_BRUTE: {
+    k: '#1B0712',
+    M: '#5A1332',
+    L: '#AD1457',
+    m: '#380A1E',
+    e: '#76FF03',
+    p: '#FF4081',
+    o: '#FFB300',
+    G: '#FFD54F',
+  },
+};
+
+export function getRobotMechPixelSprite(kind, frameIdx, flash = false) {
+  const f = frameIdx % 2;
+  const normalizedKind = ROBOT_MECH_PALETTES[kind] ? kind : 'ZOMBIE_SOLDIER';
+  const key = `robot_mech_${normalizedKind}_${f}_${flash ? 'flash' : 'norm'}`;
+  let palette = ROBOT_MECH_PALETTES[normalizedKind];
+  if (flash) {
+    palette = Object.fromEntries(Object.keys(palette).map((ch) => [ch, '#FFFFFF']));
+  }
+  return bakeMatrix(key, ROBOT_MECH_FRAMES[f], palette);
+}

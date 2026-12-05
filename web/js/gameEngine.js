@@ -193,6 +193,8 @@ export class GameSimulation {
       bohrElectronCount: 4,
       bohrSpinBoost: 1.0,
       bohrBoltCount: 2,
+      nobelVolleyCount: 1,
+      nobelBlastScale: 1.0,
       ferHeartCount: 3,
       ferHeartPower: 1.0,
       // Hero & shield runtime state
@@ -222,6 +224,7 @@ export class GameSimulation {
       jungleDecor: JUNGLE_DECOR.map((d) => ({ ...d })),
       enemies: wave1,
       projectiles: [],
+      hazards: [],
       pickups: [],
       explosions: [],
       nearbyLab: null,
@@ -285,7 +288,8 @@ export class GameSimulation {
     if (restoredBossCount >= 1) restoredHeroes.add('DALTON');
     if (restoredBossCount >= 2) restoredHeroes.add('SCHRODINGER');
     if (restoredBossCount >= 3) restoredHeroes.add('BOHR');
-    if (restoredBossCount >= 4) restoredHeroes.add('PROFE_FER');
+    if (restoredBossCount >= 4) restoredHeroes.add('ALFRED_NOBEL');
+    if (restoredBossCount >= 5) restoredHeroes.add('PROFE_FER');
 
     const candidateHero = PLAYABLE_HEROES[saved.activeHero] ? saved.activeHero : 'COMMANDO';
     const heroDef = PLAYABLE_HEROES[candidateHero];
@@ -313,6 +317,8 @@ export class GameSimulation {
       bohrElectronCount: clamp(Number(saved.bohrElectronCount || 4), 4, 7),
       bohrSpinBoost: clamp(Number(saved.bohrSpinBoost || 1), 1, 1.85),
       bohrBoltCount: clamp(Number(saved.bohrBoltCount || 2), 2, 4),
+      nobelVolleyCount: clamp(Number(saved.nobelVolleyCount || 1), 1, 3),
+      nobelBlastScale: clamp(Number(saved.nobelBlastScale || 1), 1, 1.9),
       ferHeartCount: clamp(Number(saved.ferHeartCount || 3), 3, 5),
       ferHeartPower: clamp(Number(saved.ferHeartPower || 1), 1, 1.8),
       hero: activeHero,
@@ -383,7 +389,7 @@ export class GameSimulation {
 
     const def = ENEMY_KINDS[kind];
     const faction = factionForBossCount(bossesDefeatedCount);
-    const factionHpMult = faction === 'VAMPIRE' ? 1.24 : faction === 'ALIEN' ? 1.12 : 1.0;
+    const factionHpMult = faction === 'ROBOT' ? 1.34 : faction === 'VAMPIRE' ? 1.24 : faction === 'ALIEN' ? 1.12 : 1.0;
     const scaledHp = Math.floor(def.maxHp * factionHpMult * (1 + (wave - 1) * 0.10));
     return {
       id: this._nextId(),
@@ -506,6 +512,7 @@ export class GameSimulation {
       }
       this.state.enemies = batch;
       this.state.projectiles = [];
+      this.state.hazards = [];
       this.state.pickups = [];
       this.state.explosions = [];
       this.state.waveRemainingToSpawn = Math.max(0, total - normalCount);
@@ -549,6 +556,7 @@ export class GameSimulation {
     }
     this.state.enemies = batch;
     this.state.projectiles = [];
+    this.state.hazards = [];
     this.state.pickups = [];
     this.state.explosions = [];
     this.state.waveNumber = targetWave;
@@ -640,6 +648,13 @@ export class GameSimulation {
     restored.upgradeTier = snap.upgradeTier;
     restored.hasSavedProgress = snap.hasSavedProgress;
     this.state = restored;
+    this._syncAudioTrack();
+  }
+
+  resetUnauthenticatedProgress() {
+    this._soloSnapshot = null;
+    this.clearMovementAndFire();
+    this.state = this._createInitialState('BRIEFING');
     this._syncAudioTrack();
   }
 
@@ -784,6 +799,7 @@ export class GameSimulation {
       this.state.player = this._createPlayerState();
       this.state.enemies = [];
       this.state.projectiles = [];
+      this.state.hazards = [];
       this.state.pickups = [];
       this.state.explosions = [];
       this.state.waveNumber = 1;
@@ -869,6 +885,7 @@ export class GameSimulation {
       st0.waveRemainingToSpawn = 0;
       st0.enemies = [];
       st0.projectiles = [];
+      st0.hazards = [];
       st0.pickups = [];
       st0.explosions = [];
       st0.enemiesDefeated = 0;
@@ -956,6 +973,7 @@ export class GameSimulation {
       return ne;
     });
     st.pickups = Array.isArray(snapshot.pickups) ? snapshot.pickups : [];
+    st.hazards = Array.isArray(snapshot.hazards) ? snapshot.hazards : [];
     st.explosions = Array.isArray(snapshot.explosions) ? snapshot.explosions : [];
     st.bannerAnnouncement = snapshot.bannerAnnouncement || null;
 
@@ -1185,6 +1203,16 @@ export class GameSimulation {
         p.bohrBoltCount = Math.min(4, p.bohrBoltCount + 1);
         break;
       }
+      // Alfred Nobel exclusive upgrades
+      case 'NOBEL_RADIUS': {
+        const b = r === 'COMUN' ? 0.14 : r === 'RARO' ? 0.24 : 0.36;
+        p.nobelBlastScale = Math.min(1.90, p.nobelBlastScale + b);
+        break;
+      }
+      case 'NOBEL_VOLLEY': {
+        p.nobelVolleyCount = Math.min(3, p.nobelVolleyCount + 1);
+        break;
+      }
       // Profe Fer exclusive upgrades
       case 'FER_HEART_WAVE': {
         p.ferHeartCount = Math.min(5, p.ferHeartCount + 1);
@@ -1240,6 +1268,9 @@ export class GameSimulation {
       pool.push('BOHR_SPIN');
       if (player.bohrElectronCount < 7) pool.push('BOHR_ELECTRON');
       if (player.bohrBoltCount < 4) pool.push('BOHR_BOLT');
+    } else if (player.hero === 'ALFRED_NOBEL') {
+      pool.push('NOBEL_RADIUS', 'DAMAGE');
+      if (player.nobelVolleyCount < 3) pool.push('NOBEL_VOLLEY');
     } else if (player.hero === 'PROFE_FER') {
       pool.push('FER_AURA', 'DAMAGE');
       if (player.ferHeartCount < 5) pool.push('FER_HEART_WAVE');
@@ -1331,6 +1362,14 @@ export class GameSimulation {
         break;
       case 'BOHR_BOLT':
         [title, description, badgeText] = ['Emisión de Fotones', '+1 rayo orbital extra por disparo (máx. 4)', '+1 RAYO'];
+        break;
+      case 'NOBEL_RADIUS':
+        if (r === 'COMUN') [title, description, badgeText] = ['Carga Estabilizada I', '+14% radio explosivo de dinamita', '+14% ÁREA'];
+        else if (r === 'RARO') [title, description, badgeText] = ['Carga Estabilizada II', '+24% radio explosivo de dinamita', '+24% ÁREA'];
+        else [title, description, badgeText] = ['Nitroglicerina Pura', '+36% radio y potencia explosiva', '+36% ÁREA'];
+        break;
+      case 'NOBEL_VOLLEY':
+        [title, description, badgeText] = ['Doble Mecha', 'Lanza +1 cartucho de dinamita adicional por tiro (máx. 3)', '+1 DINAMITA'];
         break;
       case 'FER_HEART_WAVE':
         [title, description, badgeText] = ['Pulso Magistral', '+1 corazón energético adicional por ráfaga (máx. 5)', '+1 CORAZÓN'];
@@ -1660,7 +1699,8 @@ export class GameSimulation {
       player.hero === 'COMMANDO' ? weaponDef.fireIntervalMs :
       player.hero === 'DALTON' ? 255 :
       player.hero === 'SCHRODINGER' ? 305 :
-      player.hero === 'BOHR' ? 225 : 265;
+      player.hero === 'BOHR' ? 225 :
+      player.hero === 'ALFRED_NOBEL' ? 430 : 265;
     const fireInterval = Math.max(60, Math.floor(baseFireMs / player.fireRateMultiplier));
 
     if (shouldFire && nowMs - this.lastShotTimeMs >= fireInterval) {
@@ -1774,6 +1814,29 @@ export class GameSimulation {
           });
         }
         this.onPlaySfx('SHOOT_MG');
+        player.muzzleFlashMs = 75;
+      } else if (player.hero === 'ALFRED_NOBEL') {
+        const count = clamp(player.nobelVolleyCount || 1, 1, 3);
+        const dmgScale = count === 1 ? 1.0 : count === 2 ? 0.80 : 0.68;
+        const dmg = Math.max(1, Math.floor(46 * player.damageMultiplier * dmgScale));
+        for (let i = 0; i < count; i++) {
+          const a = aimAngle + (i - (count - 1) / 2) * 0.20;
+          pushShot({
+            id: this._nextId(),
+            x: player.x + Math.cos(a) * 28,
+            y: player.y + Math.sin(a) * 28,
+            vx: Math.cos(a) * 690,
+            vy: Math.sin(a) * 690,
+            fromPlayer: true,
+            damage: dmg,
+            color: '#FF7043',
+            radius: 11,
+            lifeMs: 920,
+            kind: 'HERO_DYNAMITE',
+            blastScale: player.nobelBlastScale || 1.0,
+          });
+        }
+        this.onPlaySfx('DYNAMITE_THROW');
         player.muzzleFlashMs = 75;
       } else if (player.hero === 'PROFE_FER') {
         const count = clamp(player.ferHeartCount, 3, 5);
@@ -1905,7 +1968,32 @@ export class GameSimulation {
           if (d <= minLabDist) { minLabDist = d; nearbyLab = lab; }
         }
       }
+      // Guest visual hazard fuse ticking + local hazard damage check
+      const survivingGuestHazards = [];
+      for (const hz of (st.hazards || [])) {
+        const nextFuse = (hz.fuseMs || 0) - dtMs;
+        if (nextFuse <= 0) {
+          this.onPlaySfx('KAMIKAZE_BOOM');
+          explosions.push({
+            id: this._nextId(),
+            x: hz.targetX,
+            y: hz.targetY,
+            color: hz.color || '#FF7043',
+            maxRadius: hz.radius || 132,
+            ageMs: 0,
+            durationMs: 460,
+          });
+          if (!hz.fromPlayer && player.hp > 0 && st.coopDownedMs === 0 && player.invulnMs === 0) {
+            if (hypot(player.x - hz.targetX, player.y - hz.targetY) <= (hz.radius || 132) + 18) {
+              this._applyDamageToPlayer(player, hz.damage || 28);
+            }
+          }
+        } else {
+          survivingGuestHazards.push({ ...hz, fuseMs: nextFuse });
+        }
+      }
       st.projectiles = survivingLocal;
+      st.hazards = survivingGuestHazards;
       st.explosions = explosions;
       st.activeLab = st.coopActive ? null : st.activeLab;
       st.nearbyLab = nearbyLab;
@@ -1914,6 +2002,8 @@ export class GameSimulation {
       st.bannerAnnouncement = banner;
       return;
     }
+
+    const hazards = (st.hazards || []).map((hz) => ({ ...hz }));
 
     // 4. Update Enemies & Bosses (Multi-target in Co-op Host mode)
     const aliveTargets = [];
@@ -2090,6 +2180,34 @@ export class GameSimulation {
               });
             }
             cooldown = 1150;
+          }
+        } else if (enemy.bossKind === 'ALFRED_NOBEL') {
+          if (cooldown === 0) {
+            const volley = enemy.hp < enemy.maxHp * 0.55 ? 3 : 2;
+            const totalFuseMs = 1450;
+            const blastRadius = 132;
+            for (let i = 0; i < volley; i++) {
+              const spreadAngle = i === 0 ? 0 : (i === 1 ? 1.05 : -1.05);
+              const spreadDist = i === 0 ? 0 : 120;
+              const baseAngle = Math.atan2(tgt.y - ey, tgt.x - ex);
+              const tx = clamp(tgt.x + Math.cos(baseAngle + spreadAngle) * spreadDist, 90, st.worldWidth - 90);
+              const ty = clamp(tgt.y + Math.sin(baseAngle + spreadAngle) * spreadDist, 90, st.worldHeight - 90);
+              hazards.push({
+                id: this._nextId(),
+                startX: ex,
+                startY: ey - 16,
+                targetX: tx,
+                targetY: ty,
+                radius: blastRadius,
+                fuseMs: totalFuseMs,
+                totalFuseMs,
+                damage: 28,
+                color: '#FF7043',
+                fromPlayer: false,
+              });
+            }
+            this.onPlaySfx('DYNAMITE_THROW');
+            cooldown = enemy.hp < enemy.maxHp * 0.55 ? 1850 : 2150;
           }
         } else if (enemy.bossKind === 'PROFE_FER') {
           orbitAngle += dtSec * 2.8;
@@ -2409,10 +2527,35 @@ export class GameSimulation {
       const nx = proj.x + vx * dtSec;
       const ny = proj.y + vy * dtSec;
       const nextLife = proj.lifeMs - dtMs;
-      if (nextLife <= 0 || nx < 0 || nx > st.worldWidth || ny < 0 || ny > st.worldHeight) continue;
+      if (nextLife <= 0 || nx < 0 || nx > st.worldWidth || ny < 0 || ny > st.worldHeight) {
+        if (proj.kind === 'HERO_DYNAMITE' && proj.fromPlayer) {
+          const blastRadius = Math.round(92 * (proj.blastScale || 1.0));
+          this.onPlaySfx('KAMIKAZE_BOOM');
+          explosions.push({ id: this._nextId(), x: proj.x, y: proj.y, color: '#FF7043', maxRadius: blastRadius, ageMs: 0, durationMs: 360 });
+          const splashIds = updatedEnemies
+            .filter((other) => hypot(other.x - proj.x, other.y - proj.y) <= blastRadius + (ENEMY_KINDS[other.kind]?.radius || 22))
+            .map((other) => other.id);
+          for (const sId of splashIds) {
+            handleEnemyHit(sId, proj.x, proj.y, proj.damage, '#FF7043');
+          }
+        }
+        continue;
+      }
 
       if (proj.kind !== 'QUANTUM_CAT' && hitsObstacle(nx, ny, proj.radius, st.obstacles)) {
-        explosions.push({ id: this._nextId(), x: nx, y: ny, color: proj.color, maxRadius: 20, ageMs: 0, durationMs: 200 });
+        if (proj.kind === 'HERO_DYNAMITE' && proj.fromPlayer) {
+          const blastRadius = Math.round(92 * (proj.blastScale || 1.0));
+          this.onPlaySfx('KAMIKAZE_BOOM');
+          explosions.push({ id: this._nextId(), x: nx, y: ny, color: '#FF7043', maxRadius: blastRadius, ageMs: 0, durationMs: 360 });
+          const splashIds = updatedEnemies
+            .filter((other) => hypot(other.x - nx, other.y - ny) <= blastRadius + (ENEMY_KINDS[other.kind]?.radius || 22))
+            .map((other) => other.id);
+          for (const sId of splashIds) {
+            handleEnemyHit(sId, nx, ny, proj.damage, '#FF7043');
+          }
+        } else {
+          explosions.push({ id: this._nextId(), x: nx, y: ny, color: proj.color, maxRadius: 20, ageMs: 0, durationMs: 200 });
+        }
         continue;
       }
 
@@ -2444,6 +2587,17 @@ export class GameSimulation {
                 for (const sId of splashIds) {
                   handleEnemyHit(sId, nx, ny, splashDmg, '#FF78C4');
                 }
+              }
+            } else if (proj.kind === 'HERO_DYNAMITE') {
+              const blastRadius = Math.round(92 * (proj.blastScale || 1.0));
+              this.onPlaySfx('KAMIKAZE_BOOM');
+              explosions.push({ id: this._nextId(), x: nx, y: ny, color: '#FF7043', maxRadius: blastRadius, ageMs: 0, durationMs: 360 });
+              const splashDmg = Math.max(8, Math.floor(proj.damage * 0.65));
+              const splashIds = updatedEnemies
+                .filter((other) => other.id !== hitTargetId && hypot(other.x - targetX, other.y - targetY) <= blastRadius + (ENEMY_KINDS[other.kind]?.radius || 22))
+                .map((other) => other.id);
+              for (const sId of splashIds) {
+                handleEnemyHit(sId, nx, ny, splashDmg, '#FF7043');
               }
             }
 
@@ -2507,6 +2661,42 @@ export class GameSimulation {
           hitEnemyIds,
           piercesLeft,
         });
+      }
+    }
+
+    // 5b. Telegraphed Dynamite Hazards (Alfred Nobel)
+    const survivingHazards = [];
+    for (const hz of hazards) {
+      const nextFuse = (hz.fuseMs || 0) - dtMs;
+      if (nextFuse <= 0) {
+        this.onPlaySfx('KAMIKAZE_BOOM');
+        explosions.push({
+          id: this._nextId(),
+          x: hz.targetX,
+          y: hz.targetY,
+          color: hz.color || '#FF7043',
+          maxRadius: hz.radius || 132,
+          ageMs: 0,
+          durationMs: 460,
+        });
+        if (hz.fromPlayer) {
+          const splashIds = updatedEnemies
+            .filter((other) => hypot(other.x - hz.targetX, other.y - hz.targetY) <= (hz.radius || 100) + (ENEMY_KINDS[other.kind]?.radius || 22))
+            .map((other) => other.id);
+          for (const sId of splashIds) {
+            handleEnemyHit(sId, hz.targetX, hz.targetY, hz.damage || 40, '#FF7043');
+          }
+        } else if (player.hp > 0 && st.coopDownedMs === 0 && player.invulnMs === 0) {
+          if (hypot(player.x - hz.targetX, player.y - hz.targetY) <= (hz.radius || 132) + 18) {
+            const res = this._applyDamageToPlayer(player, hz.damage || 28);
+            if (res === 'DALTON_SHIELD_BROKEN') {
+              banner = '¡TU ESCUDO SE ROMPIÓ — 45s PARA RECARGA!';
+              this.bannerClearAtMs = nowMs + 2800;
+            }
+          }
+        }
+      } else {
+        survivingHazards.push({ ...hz, fuseMs: nextFuse });
       }
     }
 
@@ -2641,6 +2831,7 @@ export class GameSimulation {
     st.phase = died ? 'GAME_OVER' : 'PLAYING';
     st.enemies = updatedEnemies;
     st.projectiles = survivingProjectiles;
+    st.hazards = survivingHazards;
     st.pickups = remainingPickups;
     st.explosions = explosions;
     if (st.coopActive) st.activeLab = null;
