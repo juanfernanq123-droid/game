@@ -17,7 +17,6 @@ function bakeMatrix(key, rows, palette) {
   const w = rows[0]?.length || 1;
   const canvas = createOffscreenCanvas(w, h);
   if (!canvas) {
-    spriteCache.set(key, null);
     return null;
   }
   const ctx = canvas.getContext('2d');
@@ -733,3 +732,638 @@ export function getRobotMechPixelSprite(kind, frameIdx, flash = false) {
   }
   return bakeMatrix(key, ROBOT_MECH_FRAMES[f], palette);
 }
+
+// ---------------------------------------------------------------------------
+// 6. VAMPIRE FACTION PIXEL SPRITES (Wave 31-40 Gothic Crimson Legion)
+//    Widow's peak hair, pale undead skin, glowing crimson eyes & white fangs,
+//    high-collared Dracula cape with crimson/variant lining, clawed stride.
+// ---------------------------------------------------------------------------
+const VAMPIRE_CLASSIC_FRAMES = [
+  // Frame 0: flared high-collar cape & clawed lunge
+  [
+    '......kkkkkkkk......',
+    '....kkhhhhhhhhkk....',
+    '...khhHhhhhhhhhhk...',
+    '...khhhkssssskhhk...',
+    '..kskhhssssssskhsk..',
+    '..k.kssyyssyysssk...',
+    '....ksssfssfsssk....',
+    '..kkksssssssssskkk..',
+    '.krrkcccttttccckrrk.',
+    'krrkccctttttttcckrrk',
+    'krc.kctttttttsssk.rk',
+    'kk..kcttttttkkkk..kk',
+    '....kccppppppcck....',
+    '...kcckppkkppkcck...',
+    '...kkk.kppk.kppk....',
+    '.......kkkk..kkkk...',
+  ],
+  // Frame 1: swept cape & alternate stride
+  [
+    '......kkkkkkkk......',
+    '....kkhhhhhhhhkk....',
+    '...khhHhhhhhhhhhk...',
+    '...khhhkssssskhhk...',
+    '..kskhhssssssskhsk..',
+    '..k.kssyyssyysssk...',
+    '....ksssfssfsssk....',
+    '..kkksssssssssskkk..',
+    '.krrkcccttttccckrrk.',
+    '.krkccctttttttcckrk.',
+    '.kk.kctttttttssskkk.',
+    '....kcttttttkkkk....',
+    '....kccppppppcck....',
+    '....kccppkkppcck....',
+    '.....k.kppkkppk.....',
+    '.......kkkk.kkkk....',
+  ],
+];
+
+// Blood-Alchemist Bomber Vampire (hooded cloak + unstable crimson/amber blood vial)
+const VAMPIRE_BOMBER_FRAMES = [
+  [
+    '......kkkkkkkk......',
+    '....kkcccccccckk....',
+    '...kccHhhhhhhhhck...',
+    '...kcchkssssskhck...',
+    '..kcckssyyssyyssk...',
+    '...kcksssfssfsssk...',
+    '..kkkccssssssssckk..',
+    '.krrkcctttttttvVvk..',
+    'krrkcctttttsssvVvk..',
+    'kk..kctttttkkkvVvk..',
+    '....kccppppppcck....',
+    '...kcckppkkppkcck...',
+    '...kkk.kppk.kppk....',
+    '.......kkkk..kkkk...',
+  ],
+  [
+    '......kkkkkkkk......',
+    '....kkcccccccckk....',
+    '...kccHhhhhhhhhck...',
+    '...kcchkssssskhck...',
+    '..kcckssyyssyyssk...',
+    '...kcksssfssfsssk...',
+    '..kkkccssssssssckk..',
+    '.krrkcctttttttvVvk..',
+    '.krkcctttttsssvFvk..',
+    '.kk.kctttttkkkvVvk..',
+    '....kccppppppcck....',
+    '....kccppkkppcck....',
+    '.....k.kppkkppk.....',
+    '.......kkkk.kkkk....',
+  ],
+];
+
+// Bat-Winged Kamikaze Vampire (wide flapping wings + pulsing volatile blood core)
+const VAMPIRE_KAMIKAZE_FRAMES = [
+  [
+    '.kk..............kk.',
+    'krrk..kkkkkkkk..krrk',
+    'kccrkhhHhhhhhhkrcrrk',
+    'kcccrkhsssssskhcrcck',
+    '.kccckssyyssyysscck.',
+    '..kk.ksssfssfssskk..',
+    '....kkccttVVttcck...',
+    '...kcccttVFFVttcck..',
+    '...k..kctttttck..k..',
+    '......kpppppppk.....',
+    '.....kppk...kppk....',
+    '.....kkkk...kkkk....',
+  ],
+  [
+    '......kkkkkkkk......',
+    '....kkhHhhhhhhkk....',
+    '...khhhsssssshhhk...',
+    '...khhssyyssyysshk..',
+    '..kkhhsssfssfsssSk..',
+    '.krrkcctttVVttccrrk.',
+    'kccrkccttVFFVttccrck',
+    'kcck.kctttttttck.kck',
+    'kk....kpppppppk...kk',
+    '......kppk.kppk.....',
+    '......kkkk.kkkk.....',
+    '....................',
+  ],
+];
+
+const VAMPIRE_PALETTES = {
+  ZOMBIE_SOLDIER: {
+    k: '#140914', // Deep gothic black-plum outline
+    h: '#1F1829', // Midnight widow's-peak hair
+    H: '#44355B', // Hair sheen
+    s: '#E7DCE6', // Pale moonlight skin
+    S: '#C8B8C8', // Skin shade
+    y: '#FF1744', // Glowing ruby vampire eyes
+    f: '#FFFFFF', // Razor white fangs
+    c: '#261124', // Dark bat cape outer
+    r: '#B71C1C', // Crimson inner cape collar & lining
+    t: '#5B112B', // Aristocratic crimson vest
+    p: '#1B1A26', // Dark gothic trousers/boots
+  },
+  TOXIC_ZOMBIE: {
+    k: '#0E1912',
+    h: '#16291D',
+    H: '#2E593C',
+    s: '#D4EAD8',
+    S: '#A9CBB1',
+    y: '#76FF03', // Venomous neon green eyes
+    f: '#FFFFFF',
+    c: '#182A1D',
+    r: '#43A047', // Plague emerald cape lining
+    t: '#2E5934',
+    p: '#17231C',
+  },
+  SPITTER_ZOMBIE: {
+    k: '#160B24',
+    h: '#25143D',
+    H: '#4B2878',
+    s: '#E6D6F0',
+    S: '#C3A8D6',
+    y: '#EA80FC', // Arcane magenta eyes
+    f: '#FFFFFF',
+    c: '#2A1242',
+    r: '#AA00FF', // Blood-magic violet lining
+    t: '#6A1B9A',
+    p: '#1F1633',
+  },
+  FROST_ZOMBIE: {
+    k: '#0B1726',
+    h: '#CFD8DC', // Frosted silver-white hair
+    H: '#FFFFFF',
+    s: '#E1F5FE', // Ice-pale complexion
+    S: '#B3E5FC',
+    y: '#00E5FF', // Glacial cyan eyes
+    f: '#FFFFFF',
+    c: '#132B47',
+    r: '#29B6F6', // Frost-blue cape lining
+    t: '#1E4C73',
+    p: '#162436',
+  },
+  ZOMBIE_BRUTE: {
+    k: '#1A070D',
+    h: '#2B111C',
+    H: '#63263E',
+    s: '#DFCFD6',
+    S: '#B8A0AA',
+    y: '#FFB300', // Imperial amber-gold vampire lord eyes
+    f: '#FFFFFF',
+    c: '#3B0819',
+    r: '#FF3D57', // Royal crimson mantle
+    t: '#78142C',
+    p: '#24141D',
+  },
+  HAZMAT_BOMBER: {
+    k: '#190A10',
+    h: '#241524',
+    H: '#4B2B4B',
+    s: '#E6D7DE',
+    S: '#C2ACB6',
+    y: '#FF6E40',
+    f: '#FFFFFF',
+    c: '#2E101E',
+    r: '#D84315',
+    t: '#4A1828',
+    v: '#FF3D00', // Volatile blood bomb vial
+    V: '#FFAB00',
+    F: '#FFEA00',
+    p: '#1D1821',
+  },
+  KAMIKAZE_ZOMBIE: {
+    k: '#1D070B',
+    h: '#260E18',
+    H: '#5C1E36',
+    s: '#EAD8DE',
+    S: '#C7AAB5',
+    y: '#FFEA00',
+    f: '#FFFFFF',
+    c: '#3A0A18',
+    r: '#E53935', // Crimson bat-wing membrane
+    t: '#521222',
+    V: '#FF3D00',
+    F: '#FFEA00',
+    p: '#1E141C',
+  },
+};
+
+export function getVampirePixelSprite(kind, frameIdx, flash = false) {
+  const f = frameIdx % 2;
+  const normalizedKind = VAMPIRE_PALETTES[kind] ? kind : 'ZOMBIE_SOLDIER';
+  const key = `vampire_${normalizedKind}_${f}_${flash ? 'flash' : 'norm'}`;
+  let palette = VAMPIRE_PALETTES[normalizedKind];
+  if (flash) {
+    palette = Object.fromEntries(Object.keys(palette).map((ch) => [ch, '#FFFFFF']));
+  }
+  if (normalizedKind === 'HAZMAT_BOMBER') {
+    return bakeMatrix(key, VAMPIRE_BOMBER_FRAMES[f], palette);
+  }
+  if (normalizedKind === 'KAMIKAZE_ZOMBIE') {
+    return bakeMatrix(key, VAMPIRE_KAMIKAZE_FRAMES[f], palette);
+  }
+  return bakeMatrix(key, VAMPIRE_CLASSIC_FRAMES[f], palette);
+}
+
+// ---------------------------------------------------------------------------
+// 7. BOSS & UNLOCKABLE BOSS HERO SPRITES
+//    - PROFE_FER (Final Boss ONLY): Exact solo reference doctor/professor
+//      (brown shoulder-length hair, glasses, teal collar, long white lab coat
+//      with thick dark center opening, stethoscope, "A" chest badge, hip pockets)
+//    - DALTON, SCHRODINGER, BOHR, ALFRED_NOBEL: Derived from the 6-scientist
+//      pixel sheet, each upgraded with unmistakable characteristic gear/props.
+// ---------------------------------------------------------------------------
+const PROFE_FER_FRAMES = [
+  // Frame 0: stride A (24 cols x 28 rows)
+  [
+    '.......kkkkkkkkkk.......',
+    '.....kkhhhhhhhhhhkk.....',
+    '....khhHhhhhhhhhsshk....',
+    '....khhhhhhhsssssshhk...',
+    '....khhhhhsssssssshhk...',
+    '....khhhseeeeseeeessk...',
+    '....khhhegegeegegeehk...',
+    '.....khhseeeeseeeessk...',
+    '.....khhhSSSSSSSSShk....',
+    '......kkkCCkSSkCCkkk....',
+    '.....kcccckcttkccckk....',
+    '....kcccccWkttkWcccck...',
+    '....kcckWckkttkWkWcck...',
+    '...kcccCCckkkkkkWkkck...',
+    '...kcccCCCkkkkkkWWkck...',
+    '...kccCccCcckkcccccck...',
+    '...kcckCCkcckkcckCCkk...',
+    '...ksskccCcckkccCccsk...',
+    '...ksskccCcckkccCccsk...',
+    '....kk.kccCckkccCckkk...',
+    '.......kcCCckkcCCck.....',
+    '.......kcccckkcccck.....',
+    '.......kkkkkkkkkkkk.....',
+    '........kppk..kppk......',
+    '........kpPk..kPpk......',
+    '........kppk..kppk......',
+    '.......kWWck..kcWWk.....',
+    '.......kkkkk..kkkkk.....',
+  ],
+  // Frame 1: stride B (24 cols x 28 rows)
+  [
+    '.......kkkkkkkkkk.......',
+    '.....kkhhhhhhhhhhkk.....',
+    '....khhHhhhhhhhhsshk....',
+    '....khhhhhhhsssssshhk...',
+    '....khhhhhsssssssshhk...',
+    '....khhhseeeeseeeessk...',
+    '....khhhegegeegegeehk...',
+    '.....khhseeeeseeeessk...',
+    '.....khhhSSSSSSSSShk....',
+    '......kkkCCkSSkCCkkk....',
+    '.....kcccckcttkccckk....',
+    '....kcccccWkttkWcccck...',
+    '....kcckWckkttkWkWcck...',
+    '...kcccCCckkkkkkWkkck...',
+    '...kcccCCCkkkkkkWWkck...',
+    '...kccCccCcckkcccccck...',
+    '...kcckCCkcckkcckCCkk...',
+    '...ksskccCcckkccCccsk...',
+    '...ksskccCcckkccCccsk...',
+    '....kk.kccCckkccCckkk...',
+    '.......kcCCckkcCCck.....',
+    '.......kcccckkcccck.....',
+    '.......kkkkkkkkkkkk.....',
+    '........kppk..kppk......',
+    '.......kppk....kppk.....',
+    '.......kpPk....kPpk.....',
+    '......kWWck....kcWWk....',
+    '......kkkkk....kkkkk....',
+  ],
+];
+
+// DALTON: Bald round-glasses scientist (top-right of scientists sheet)
+// + raised glowing cyan graduated test tube + cyan atomic emblem on coat
+const DALTON_BOSS_FRAMES = [
+  [
+    '......................',
+    '......kkkkkkkk........',
+    '.....ksHHsssssk...kkk.',
+    '....kssHsssssssk..kCk.',
+    '....kssssssssssk..kck.',
+    '...ksssseeeseeesk.kCk.',
+    '...ksskeggeeggekskkck.',
+    '....kssseeeseeesk.kck.',
+    '....kssssssssssk..kck.',
+    '.....kkSSSSSSkk...ksk.',
+    '....kkwwkttkwwkk..ksk.',
+    '...kwwwwkttkwwwwkkwk..',
+    '...kwwwwwtkwwwwwwwwk..',
+    '..kwwkwwcCkwwkwwwwwk..',
+    '..kwwkwwcckwwkwwkkk...',
+    '..ksskwwwwwwwwk.......',
+    '..ksskwwwwwwwwk.......',
+    '...kk.kwwwwwwk........',
+    '......kwwkkwwk........',
+    '......kppkkppk........',
+    '......kppkkppk........',
+    '.....kwwpk.kpwwk......',
+    '.....kkkk...kkkk......',
+    '......................',
+  ],
+  [
+    '......................',
+    '......kkkkkkkk........',
+    '.....ksHHsssssk...kkk.',
+    '....kssHsssssssk..kck.',
+    '....kssssssssssk..kCk.',
+    '...ksssseeeseeesk.kck.',
+    '...ksskeggeeggekskkCk.',
+    '....kssseeeseeesk.kck.',
+    '....kssssssssssk..kck.',
+    '.....kkSSSSSSkk...ksk.',
+    '....kkwwkttkwwkk..ksk.',
+    '...kwwwwkttkwwwwkkwk..',
+    '...kwwwwwtkwwwwwwwwk..',
+    '..kwwkwwcCkwwkwwwwwk..',
+    '..kwwkwwcckwwkwwkkk...',
+    '..ksskwwwwwwwwk.......',
+    '..ksskwwwwwwwwk.......',
+    '...kk.kwwwwwwk........',
+    '......kwwkkwwk........',
+    '.....kppk..kppk.......',
+    '.....kppk..kppk.......',
+    '....kwwpk..kpwwk......',
+    '....kkkk....kkkk......',
+    '......................',
+  ],
+];
+
+// SCHRODINGER: Neat-haired round-glasses scientist (top-mid / bottom-mid of sheet)
+// + magenta quantum cat-ear headband + raised glowing quantum cat-box/orb
+const SCHRODINGER_BOSS_FRAMES = [
+  [
+    '....kk........kk......',
+    '...kaakkkkkkkkaak.....',
+    '...kaahhhhhhhhaak.....',
+    '...khhmhhhhhhmhhk.kkk.',
+    '...khhsssssssshhk.kqQk',
+    '..ksssseeeseeessk.kqqk',
+    '..ksskeggeeggeksk.kssk',
+    '...kssseeeseeessk.ksk.',
+    '...kssssssssssssk.kwk.',
+    '....kkSSSSSSSSkk.kwwk.',
+    '...kkwwkttkwwkkkkwwk..',
+    '..kwwwwkttkwwwwwwwwk..',
+    '..kwwwwwtkwwwwwwkkk...',
+    '..kwwkwwwwwwwwwk......',
+    '..kwwkwwwwwwwwwk......',
+    '..ksskwwwwwwwwk.......',
+    '...kk.kwwwwwwk........',
+    '......kwwkkwwk........',
+    '......kppkkppk........',
+    '......kppkkppk........',
+    '.....kwwpk.kpwwk......',
+    '.....kkkk...kkkk......',
+    '......................',
+    '......................',
+  ],
+  [
+    '....kk........kk......',
+    '...kaakkkkkkkkaak.....',
+    '...kaahhhhhhhhaak.....',
+    '...khhmhhhhhhmhhk.kkk.',
+    '...khhsssssssshhk.kQqk',
+    '..ksssseeeseeessk.kqqk',
+    '..ksskeggeeggeksk.kssk',
+    '...kssseeeseeessk.ksk.',
+    '...kssssssssssssk.kwk.',
+    '....kkSSSSSSSSkk.kwwk.',
+    '...kkwwkttkwwkkkkwwk..',
+    '..kwwwwkttkwwwwwwwwk..',
+    '..kwwwwwtkwwwwwwkkk...',
+    '..kwwkwwwwwwwwwk......',
+    '..kwwkwwwwwwwwwk......',
+    '..ksskwwwwwwwwk.......',
+    '...kk.kwwwwwwk........',
+    '......kwwkkwwk........',
+    '.....kppk..kppk.......',
+    '.....kppk..kppk.......',
+    '....kwwpk..kpwwk......',
+    '....kkkk....kkkk......',
+    '......................',
+    '......................',
+  ],
+];
+
+// BOHR: Fluffy wavy gray hair scientist pointing at glowing yellow lightbulb
+// (exact match to bottom-right scientist in scientists sheet) + gold lapel
+const BOHR_BOSS_FRAMES = [
+  [
+    '...............kkk....',
+    '....kkkkkkkkk..kyYk...',
+    '...khhmhhmhhhk.kyyk...',
+    '..khhhhhhhhhhhk.kok...',
+    '..khhsssssssshhk......',
+    '.kssssseeeseeessk.kk..',
+    '.kssskeggeeggeks..ksk.',
+    '..ksssseeeseeessk.ksk.',
+    '..kssssssssssssk..kwk.',
+    '...kkSSSSSSSSkk..kwwk.',
+    '..kkwwkttkwwkkkkkwwk..',
+    '.kwwwwkttkwwwwwwwwwk..',
+    '.kwwwwwtkwwwwwwwkkk...',
+    '.kwwkwwwwwwwwwwk......',
+    '.kwwkwwwwwwwwwwk......',
+    '.ksskwwwwwwwwwk.......',
+    '..kk.kwwwwwwwk........',
+    '.....kwwwkkwwk........',
+    '.....kppk..kppk.......',
+    '.....kppk..kppk.......',
+    '....kwwpk..kpwwk......',
+    '....kkkk....kkkk......',
+    '......................',
+    '......................',
+  ],
+  [
+    '...............kkk....',
+    '....kkkkkkkkk..kYYk...',
+    '...khhmhhmhhhk.kyyk...',
+    '..khhhhhhhhhhhk.kok...',
+    '..khhsssssssshhk......',
+    '.kssssseeeseeessk.kk..',
+    '.kssskeggeeggeks..ksk.',
+    '..ksssseeeseeessk.ksk.',
+    '..kssssssssssssk..kwk.',
+    '...kkSSSSSSSSkk..kwwk.',
+    '..kkwwkttkwwkkkkkwwk..',
+    '.kwwwwkttkwwwwwwwwwk..',
+    '.kwwwwwtkwwwwwwwkkk...',
+    '.kwwkwwwwwwwwwwk......',
+    '.kwwkwwwwwwwwwwk......',
+    '.ksskwwwwwwwwwk.......',
+    '..kk.kwwwwwwwk........',
+    '.....kwwwkkwwk........',
+    '......kppkkppk........',
+    '......kppkkppk........',
+    '.....kwwpk.kpwwk......',
+    '.....kkkk...kkkk......',
+    '......................',
+    '......................',
+  ],
+];
+
+// ALFRED NOBEL: Fluffy wavy gray hair + bushy mustache (bottom-left scientist)
+// + amber blast glasses, red dynamite chest sash & raised lit dynamite stick
+const ALFRED_NOBEL_FRAMES = [
+  [
+    '..................yf..',
+    '....kkkkkkkkk.....kfk.',
+    '...khhmhhmhhhk...krrk.',
+    '..khhhhhhhhhhhk..kdrk.',
+    '..khhsssssssshhk.krrk.',
+    '.kssssseeeseeessk.ksk.',
+    '.kssskeggeeggeksk.ksk.',
+    '..kssssMMMMMMsssk.kwk.',
+    '..ksssSMMMMMMSsk.kwwk.',
+    '...kkSSSSSSSSkk.kwwk..',
+    '..kkwwdrrrrrdwwkwwk...',
+    '.kwwwwkrrrrrkwwwwk....',
+    '.kwwwwdrrrrrdwwkkk....',
+    '.kwwkwwwwwwwwwwk......',
+    '.kwwkwwwwwwwwwwk......',
+    '.ksskwwwwwwwwwk.......',
+    '..kk.kwwwwwwwk........',
+    '.....kwwwkkwwk........',
+    '.....kppk..kppk.......',
+    '.....kppk..kppk.......',
+    '....kwwpk..kpwwk......',
+    '....kkkk....kkkk......',
+    '......................',
+    '......................',
+  ],
+  [
+    '..................fy..',
+    '....kkkkkkkkk.....kyk.',
+    '...khhmhhmhhhk...krrk.',
+    '..khhhhhhhhhhhk..kdrk.',
+    '..khhsssssssshhk.krrk.',
+    '.kssssseeeseeessk.ksk.',
+    '.kssskeggeeggeksk.ksk.',
+    '..kssssMMMMMMsssk.kwk.',
+    '..ksssSMMMMMMSsk.kwwk.',
+    '...kkSSSSSSSSkk.kwwk..',
+    '..kkwwdrrrrrdwwkwwk...',
+    '.kwwwwkrrrrrkwwwwk....',
+    '.kwwwwdrrrrrdwwkkk....',
+    '.kwwkwwwwwwwwwwk......',
+    '.kwwkwwwwwwwwwwk......',
+    '.ksskwwwwwwwwwk.......',
+    '..kk.kwwwwwwwk........',
+    '.....kwwwkkwwk........',
+    '......kppkkppk........',
+    '......kppkkppk........',
+    '.....kwwpk.kpwwk......',
+    '.....kkkk...kkkk......',
+    '......................',
+    '......................',
+  ],
+];
+
+const BOSS_PALETTES = {
+  PROFE_FER: {
+    k: '#171922', // Crisp pixel outline & dark front coat strip/stethoscope
+    h: '#3E312B', // Dark brown shoulder-length hair
+    H: '#5A4840', // Hair highlight
+    s: '#E6B79D', // Warm skin
+    S: '#C9947A', // Chin/neck shading
+    g: '#DCE5EE', // Glasses lenses
+    e: '#222634', // Glasses frame & eyes
+    t: '#2A898C', // Teal shirt collar
+    c: '#D6E1EC', // White/pale-blue lab coat
+    C: '#AEBED0', // Coat fold/pocket shading
+    W: '#F4F8FC', // Coat highlight / "A" chest badge / white shoes
+    p: '#222634', // Dark pants
+    P: '#3A4157', // Pants highlight
+  },
+  DALTON: {
+    k: '#1D1E26',
+    s: '#D89A6C', // Tan scientist skin
+    S: '#B6774C', // Skin shadow
+    H: '#F0C298', // Bald dome highlight
+    g: '#E4EEF5', // Round glasses
+    e: '#252936', // Eyes & glasses rim
+    w: '#E5EBF0', // White lab coat
+    W: '#BCC6D0', // Coat shading
+    t: '#00ACC1', // Cyan atomic inner tie
+    c: '#00E5FF', // Glowing cyan test tube fluid & pocket badge
+    C: '#B2FFFF', // Test tube specular highlight
+    p: '#38414C', // Dark pants/shoe soles
+  },
+  SCHRODINGER: {
+    k: '#1D1E26',
+    h: '#626874', // Neat dark-gray scientist hair
+    H: '#8A919E',
+    m: '#8A919E',
+    s: '#D89A6C',
+    S: '#B6774C',
+    g: '#E4EEF5',
+    e: '#252936',
+    w: '#E5EBF0',
+    W: '#BCC6D0',
+    a: '#FF78C4', // Signature quantum cat-ear headband
+    t: '#AB47BC', // Violet quantum collar
+    q: '#FF78C4', // Glowing Schrödinger quantum box/orb
+    Q: '#FCE4EC',
+    p: '#38414C',
+  },
+  BOHR: {
+    k: '#1D1E26',
+    h: '#8E96A0', // Fluffy Einstein-style gray hair
+    m: '#CFD8DC', // Silver hair waves
+    s: '#D89A6C',
+    S: '#B6774C',
+    g: '#E4EEF5',
+    e: '#252936',
+    w: '#E5EBF0',
+    W: '#BCC6D0',
+    t: '#FFB300', // Golden orbital collar
+    y: '#FFEA00', // Floating glowing lightbulb
+    Y: '#FFFDE7', // Lightbulb filament shine
+    o: '#78909C', // Lightbulb screw base
+    p: '#38414C',
+  },
+  ALFRED_NOBEL: {
+    k: '#1D1E26',
+    h: '#8D949E', // Fluffy gray hair
+    m: '#CFD8DC',
+    M: '#E0E4E8', // Bushy gray mustache
+    s: '#D89A6C',
+    S: '#B6774C',
+    g: '#FFE082', // Amber-tinted blast glasses
+    e: '#252936',
+    w: '#E5EBF0', // Lab coat
+    W: '#BCC6D0',
+    r: '#D32F2F', // Red dynamite sash & held bundle
+    d: '#263238', // Dynamite strap bands
+    y: '#FFEA00', // Fuse spark
+    f: '#FF5722', // Fuse ember
+    p: '#38414C',
+  },
+};
+
+export function getBossPixelSprite(bossKind, frameIdx, flash = false) {
+  const normalized = BOSS_PALETTES[bossKind] ? bossKind : 'DALTON';
+  const f = frameIdx % 2;
+  const key = `boss_${normalized}_${f}_${flash ? 'flash' : 'norm'}`;
+  let palette = BOSS_PALETTES[normalized];
+  if (flash) {
+    palette = Object.fromEntries(Object.keys(palette).map((ch) => [ch, '#FFFFFF']));
+  }
+  const frames =
+    normalized === 'PROFE_FER'
+      ? PROFE_FER_FRAMES
+      : normalized === 'SCHRODINGER'
+        ? SCHRODINGER_BOSS_FRAMES
+        : normalized === 'BOHR'
+          ? BOHR_BOSS_FRAMES
+          : normalized === 'ALFRED_NOBEL'
+            ? ALFRED_NOBEL_FRAMES
+            : DALTON_BOSS_FRAMES;
+  return bakeMatrix(key, frames[f], palette);
+}
+

@@ -26,12 +26,14 @@ import {
 } from '../js/mqttRelay.js';
 import {
   getAlienUfoPixelSprite,
+  getBossPixelSprite,
   getGrassPatternCanvas,
   getHeroSurvivorSprite,
   getPixelBushSprite,
   getPixelTentSprite,
   getPixelTreeSprite,
   getRobotMechPixelSprite,
+  getVampirePixelSprite,
   getZombiePixelSprite,
 } from '../js/pixelSprites.js';
 import {
@@ -2015,3 +2017,104 @@ test('Settings toggle auto-pauses/resumes, resetToStartScreen returns to BRIEFIN
   labsCtrl.render('NOMENCLATURE', sim.state);
   assert.ok(fakeContainer.innerHTML.includes('nom-grid'));
 });
+
+test('Boss skins (Profe Fer solo reference & Dalton/Schrödinger/Bohr/Nobel scientist skins) and Vampire faction skins bake and render cleanly', () => {
+  const prevDoc = globalThis.document;
+  const paintedPixels = new Map();
+  globalThis.document = {
+    createElement: (tag) => {
+      if (tag !== 'canvas') return {};
+      let w = 1;
+      let h = 1;
+      const pixels = [];
+      const canvas = {
+        get width() { return w; },
+        set width(val) { w = val; },
+        get height() { return h; },
+        set height(val) { h = val; },
+        getContext: () => ({
+          fillStyle: '',
+          fillRect: (x, y, rw, rh) => pixels.push({ x, y, rw, rh }),
+        }),
+      };
+      paintedPixels.set(canvas, pixels);
+      return canvas;
+    },
+  };
+
+  try {
+    const bossKinds = ['DALTON', 'SCHRODINGER', 'BOHR', 'ALFRED_NOBEL', 'PROFE_FER'];
+    for (const bk of bossKinds) {
+      for (const f of [0, 1]) {
+        const sprite = getBossPixelSprite(bk, f, false);
+        assert.ok(sprite && sprite.width >= 22 && sprite.height >= 24, `Boss sprite ${bk} frame ${f} must bake`);
+        assert.ok((paintedPixels.get(sprite)?.length || 0) > 40, `Boss sprite ${bk} frame ${f} must paint pixels`);
+        const flashSprite = getBossPixelSprite(bk, f, true);
+        assert.ok(flashSprite && flashSprite.width === sprite.width);
+      }
+    }
+
+    const vampireKinds = [
+      'ZOMBIE_SOLDIER',
+      'TOXIC_ZOMBIE',
+      'SPITTER_ZOMBIE',
+      'FROST_ZOMBIE',
+      'HAZMAT_BOMBER',
+      'KAMIKAZE_ZOMBIE',
+      'ZOMBIE_BRUTE',
+    ];
+    for (const vk of vampireKinds) {
+      for (const f of [0, 1]) {
+        const sprite = getVampirePixelSprite(vk, f, false);
+        assert.ok(sprite && sprite.width === 20 && sprite.height >= 12, `Vampire sprite ${vk} frame ${f} must bake`);
+        assert.ok((paintedPixels.get(sprite)?.length || 0) > 25, `Vampire sprite ${vk} frame ${f} must paint pixels`);
+        const flashSprite = getVampirePixelSprite(vk, f, true);
+        assert.ok(flashSprite && flashSprite.width === sprite.width);
+      }
+    }
+
+    // Render all 5 bosses, all 7 vampire enemy variants, and every playable boss hero via renderWorld
+    const sim = new GameSimulation();
+    sim.startMission();
+    const noop = () => {};
+    const drawnSprites = [];
+    const mockCtx = {
+      fillStyle: '', strokeStyle: '', lineWidth: 1, globalAlpha: 1, font: '',
+      textAlign: 'center', textBaseline: 'middle', lineCap: 'butt', lineDashOffset: 0, imageSmoothingEnabled: true,
+      save: noop, restore: noop, scale: noop, translate: noop, rotate: noop,
+      beginPath: noop, closePath: noop, moveTo: noop, lineTo: noop, bezierCurveTo: noop,
+      arc: noop, ellipse: noop, roundRect: noop, rect: noop, fillRect: noop, strokeRect: noop,
+      fill: noop, stroke: noop, setLineDash: noop,
+      drawImage: (img) => drawnSprites.push(img),
+      createPattern: () => null,
+      measureText: (t) => ({ width: String(t).length * 8 }), fillText: noop,
+    };
+
+    sim.state.enemies = [
+      ...bossKinds.map((bk, idx) => ({
+        ...sim.spawnBoss(bk, PLAYER_SPAWN_X + 80 + idx * 40, PLAYER_SPAWN_Y, (idx + 1) * 10),
+        id: 9500 + idx,
+      })),
+      ...vampireKinds.map((vk, idx) => ({
+        ...sim.spawnSingleZombieForWave(35, PLAYER_SPAWN_X, PLAYER_SPAWN_Y, 3),
+        id: 9600 + idx,
+        kind: vk,
+        faction: 'VAMPIRE',
+        x: PLAYER_SPAWN_X + 60 + idx * 35,
+        y: PLAYER_SPAWN_Y + 60,
+      })),
+    ];
+
+    for (const heroId of bossKinds) {
+      sim.state.unlockedBossHeroes.add(heroId);
+      assert.equal(sim.selectPlayableHero(heroId), true);
+      assert.doesNotThrow(() => {
+        renderWorld(mockCtx, 1280, 720, sim.state, 3500, { controlMode: 'PC' });
+      });
+    }
+    assert.ok(drawnSprites.length >= 12, 'Expected sprites to be drawn for bosses, vampires, and boss hero');
+  } finally {
+    globalThis.document = prevDoc;
+  }
+});
+

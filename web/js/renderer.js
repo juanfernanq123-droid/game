@@ -8,12 +8,14 @@ import {
 } from './constants.js';
 import {
   getAlienUfoPixelSprite,
+  getBossPixelSprite,
   getGrassPatternCanvas,
   getHeroSurvivorSprite,
   getPixelBushSprite,
   getPixelTentSprite,
   getPixelTreeSprite,
   getRobotMechPixelSprite,
+  getVampirePixelSprite,
   getZombiePixelSprite,
 } from './pixelSprites.js';
 
@@ -858,185 +860,94 @@ function drawPlayerHero(ctx, player, pulse, styleTheme, isDowned = false) {
       drawRoundedRect(ctx, px - 14, py - 9, 28, 22, 6);
       ctx.fill();
     }
-  } else if (player.hero === 'DALTON') {
-    if (player.heroShieldActive && player.heroShieldHp > 0) {
-      const sRatio = clamp(player.heroShieldHp / Math.max(1, player.heroShieldMaxHp), 0.2, 1);
-      ctx.fillStyle = `rgba(0, 229, 255, ${(0.18 + 0.14 * pulse) * sRatio})`;
-      drawCircle(ctx, px, py, 46);
-      ctx.fill();
-      ctx.strokeStyle = '#00E5FF';
-      ctx.lineWidth = 3.2;
-      drawCircle(ctx, px, py, 46);
+  } else {
+    const isMoving = Math.hypot(player.vx, player.vy) > 10;
+    const frameIdx = isMoving ? Math.floor(player.walkAnimPhase * 0.55) % 2 : 0;
+    const dir = player.facingRight ? 1 : -1;
+
+    if (player.hero === 'DALTON') {
+      if (player.heroShieldActive && player.heroShieldHp > 0) {
+        const sRatio = clamp(player.heroShieldHp / Math.max(1, player.heroShieldMaxHp), 0.2, 1);
+        ctx.fillStyle = `rgba(0, 229, 255, ${(0.18 + 0.14 * pulse) * sRatio})`;
+        drawCircle(ctx, px, py, 46);
+        ctx.fill();
+        ctx.strokeStyle = '#00E5FF';
+        ctx.lineWidth = 3.2;
+        drawCircle(ctx, px, py, 46);
+        ctx.stroke();
+      } else if (player.heroShieldRechargeMs > 0) {
+        ctx.save();
+        ctx.setLineDash([6, 6]);
+        ctx.strokeStyle = 'rgba(255, 179, 0, 0.5)';
+        ctx.lineWidth = 2;
+        drawCircle(ctx, px, py, 44);
+        ctx.stroke();
+        ctx.restore();
+      }
+    } else if (player.hero === 'SCHRODINGER') {
+      ctx.strokeStyle = `rgba(255, 120, 196, ${(0.28 + 0.16 * pulse).toFixed(2)})`;
+      ctx.lineWidth = 2.2;
+      drawCircle(ctx, px, py, 36);
       ctx.stroke();
-    } else if (player.heroShieldRechargeMs > 0) {
+    } else if (player.hero === 'BOHR') {
+      ctx.strokeStyle = 'rgba(255, 179, 0, 0.35)';
+      ctx.lineWidth = 1.8;
+      drawCircle(ctx, px, py, 74);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(255, 112, 67, 0.35)';
+      drawCircle(ctx, px, py, 108);
+      ctx.stroke();
+
+      const eCount = clamp(player.bohrElectronCount || 4, 4, 7);
+      const o = player.heroOrbitAngle;
+      for (let i = 0; i < eCount; i++) {
+        const inner = i < 3;
+        const orbitR = inner ? 74 : 108;
+        const phase = inner
+          ? o + (i * Math.PI * 2) / Math.min(3, eCount)
+          : o * 1.4 + ((i - 3) * Math.PI * 2) / Math.max(1, eCount - 3);
+        const ex = px + Math.cos(phase) * orbitR;
+        const ey = py + Math.sin(phase) * orbitR;
+        ctx.fillStyle = 'rgba(255, 179, 0, 0.42)';
+        drawCircle(ctx, ex, ey, 13);
+        ctx.fill();
+        ctx.fillStyle = '#FFEA00';
+        drawCircle(ctx, ex, ey, 7.5);
+        ctx.fill();
+        ctx.fillStyle = '#FFFFFF';
+        drawCircle(ctx, ex, ey, 3.2);
+        ctx.fill();
+      }
+    } else if (player.hero === 'PROFE_FER') {
+      ctx.strokeStyle = `rgba(255, 79, 154, ${(0.3 + 0.18 * pulse).toFixed(2)})`;
+      ctx.lineWidth = 2.4;
+      drawCircle(ctx, px, py, 36);
+      ctx.stroke();
+      ctx.fillStyle = '#FF4F9A';
+      drawHeartShape(ctx, px, py - 35, 5.2);
+      ctx.fill();
+    } else if (player.hero === 'ALFRED_NOBEL') {
+      ctx.strokeStyle = `rgba(255, 112, 67, ${(0.28 + 0.16 * pulse).toFixed(2)})`;
+      ctx.lineWidth = 2.2;
+      drawCircle(ctx, px, py, 36);
+      ctx.stroke();
+    }
+
+    const bossSprite = getBossPixelSprite(player.hero, frameIdx, false);
+    if (bossSprite) {
+      const spriteW = player.hero === 'PROFE_FER' ? 52 : 54;
+      const spriteH = player.hero === 'PROFE_FER' ? 60 : 58;
       ctx.save();
-      ctx.setLineDash([6, 6]);
-      ctx.strokeStyle = 'rgba(255, 179, 0, 0.5)';
-      ctx.lineWidth = 2;
-      drawCircle(ctx, px, py, 44);
-      ctx.stroke();
+      ctx.translate(px, py - 4);
+      ctx.scale(dir, 1);
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(bossSprite, -spriteW / 2, -spriteH / 2, spriteW, spriteH);
       ctx.restore();
-    }
-
-    ctx.fillStyle = '#102A36';
-    ctx.fillRect(px - 11, py + 8 + legOffset, 8, 11);
-    ctx.fillRect(px + 3, py + 8 - legOffset, 8, 11);
-    ctx.fillStyle = '#173A4A';
-    drawRoundedRect(ctx, px - 14, py - 9, 28, 22, 7);
-    ctx.fill();
-    ctx.strokeStyle = '#00E5FF';
-    ctx.lineWidth = 2.4;
-    drawRoundedRect(ctx, px - 14, py - 9, 28, 22, 7);
-    ctx.stroke();
-    ctx.fillStyle = styleTheme.visor;
-    drawCircle(ctx, px, py + 1, 5.5);
-    ctx.fill();
-    ctx.fillStyle = '#80DEEA';
-    drawCircle(ctx, px, py - 15, 10.5);
-    ctx.fill();
-    ctx.fillStyle = '#FFFFFF';
-    drawCircle(ctx, px - tailDir * 4, py - 16, 2.8);
-    ctx.fill();
-  } else if (player.hero === 'SCHRODINGER') {
-    ctx.strokeStyle = `rgba(255, 120, 196, ${(0.28 + 0.16 * pulse).toFixed(2)})`;
-    ctx.lineWidth = 2.2;
-    drawCircle(ctx, px, py, 36);
-    ctx.stroke();
-    ctx.fillStyle = '#281231';
-    ctx.fillRect(px - 11, py + 8 + legOffset, 8, 11);
-    ctx.fillRect(px + 3, py + 8 - legOffset, 8, 11);
-    ctx.fillStyle = '#3E194D';
-    drawRoundedRect(ctx, px - 13, py - 8, 26, 20, 6);
-    ctx.fill();
-    ctx.strokeStyle = '#FF78C4';
-    ctx.lineWidth = 2.2;
-    drawRoundedRect(ctx, px - 13, py - 8, 26, 20, 6);
-    ctx.stroke();
-    ctx.fillStyle = '#FF78C4';
-    drawCircle(ctx, px, py - 15, 10.5);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.moveTo(px - 9, py - 21);
-    ctx.lineTo(px - 12, py - 31);
-    ctx.lineTo(px - 2, py - 24);
-    ctx.closePath();
-    ctx.fill();
-    ctx.beginPath();
-    ctx.moveTo(px + 9, py - 21);
-    ctx.lineTo(px + 12, py - 31);
-    ctx.lineTo(px + 2, py - 24);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = styleTheme.visor;
-    drawCircle(ctx, px - tailDir * 4, py - 16, 2.8);
-    ctx.fill();
-  } else if (player.hero === 'BOHR') {
-    ctx.strokeStyle = 'rgba(255, 179, 0, 0.35)';
-    ctx.lineWidth = 1.8;
-    drawCircle(ctx, px, py, 74);
-    ctx.stroke();
-    ctx.strokeStyle = 'rgba(255, 112, 67, 0.35)';
-    drawCircle(ctx, px, py, 108);
-    ctx.stroke();
-
-    const eCount = clamp(player.bohrElectronCount || 4, 4, 7);
-    const o = player.heroOrbitAngle;
-    for (let i = 0; i < eCount; i++) {
-      const inner = i < 3;
-      const orbitR = inner ? 74 : 108;
-      const phase = inner
-        ? o + (i * Math.PI * 2) / Math.min(3, eCount)
-        : o * 1.4 + ((i - 3) * Math.PI * 2) / Math.max(1, eCount - 3);
-      const ex = px + Math.cos(phase) * orbitR;
-      const ey = py + Math.sin(phase) * orbitR;
-      ctx.fillStyle = 'rgba(255, 179, 0, 0.42)';
-      drawCircle(ctx, ex, ey, 13);
-      ctx.fill();
-      ctx.fillStyle = '#FFEA00';
-      drawCircle(ctx, ex, ey, 7.5);
-      ctx.fill();
-      ctx.fillStyle = '#FFFFFF';
-      drawCircle(ctx, ex, ey, 3.2);
+    } else {
+      ctx.fillStyle = heroAccent;
+      drawRoundedRect(ctx, px - 14, py - 9, 28, 22, 6);
       ctx.fill();
     }
-
-    ctx.fillStyle = '#3A240B';
-    ctx.fillRect(px - 11, py + 8 + legOffset, 8, 11);
-    ctx.fillRect(px + 3, py + 8 - legOffset, 8, 11);
-    ctx.fillStyle = '#422A10';
-    drawRoundedRect(ctx, px - 13, py - 8, 26, 20, 6);
-    ctx.fill();
-    ctx.strokeStyle = '#FFB300';
-    ctx.lineWidth = 2.2;
-    drawRoundedRect(ctx, px - 13, py - 8, 26, 20, 6);
-    ctx.stroke();
-    ctx.fillStyle = '#FFB300';
-    drawCircle(ctx, px, py - 15, 10.5);
-    ctx.fill();
-    ctx.fillStyle = styleTheme.visor;
-    drawCircle(ctx, px - tailDir * 4, py - 16, 3);
-    ctx.fill();
-  } else if (player.hero === 'PROFE_FER') {
-    ctx.strokeStyle = `rgba(255, 79, 154, ${(0.3 + 0.18 * pulse).toFixed(2)})`;
-    ctx.lineWidth = 2.4;
-    drawCircle(ctx, px, py, 36);
-    ctx.stroke();
-
-    // Lab coat & stylish professor look
-    ctx.fillStyle = '#2B1120';
-    ctx.fillRect(px - 11, py + 8 + legOffset, 8, 11);
-    ctx.fillRect(px + 3, py + 8 - legOffset, 8, 11);
-    ctx.fillStyle = '#FFF5F8';
-    drawRoundedRect(ctx, px - 14, py - 9, 28, 22, 6);
-    ctx.fill();
-    ctx.fillStyle = '#FF4F9A';
-    drawRoundedRect(ctx, px - 5, py - 7, 10, 18, 3);
-    ctx.fill();
-    ctx.fillStyle = '#FFCCBC';
-    drawCircle(ctx, px, py - 15, 10.5);
-    ctx.fill();
-    // Glasses
-    ctx.strokeStyle = '#2B1120';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(px - 8, py - 18, 6, 4);
-    ctx.strokeRect(px + 2, py - 18, 6, 4);
-    // Floating mini crown
-    ctx.fillStyle = '#FFD54F';
-    drawHeartShape(ctx, px, py - 31, 5);
-    ctx.fill();
-  } else if (player.hero === 'ALFRED_NOBEL') {
-    // Inventor Alfred Nobel hero: dark coat, amber-orange goggles, dynamite bandolier
-    ctx.strokeStyle = `rgba(255, 112, 67, ${(0.28 + 0.16 * pulse).toFixed(2)})`;
-    ctx.lineWidth = 2.2;
-    drawCircle(ctx, px, py, 36);
-    ctx.stroke();
-
-    ctx.fillStyle = '#2B1810';
-    ctx.fillRect(px - 11, py + 8 + legOffset, 8, 11);
-    ctx.fillRect(px + 3, py + 8 - legOffset, 8, 11);
-    ctx.fillStyle = '#3E2723';
-    drawRoundedRect(ctx, px - 14, py - 9, 28, 22, 6);
-    ctx.fill();
-    ctx.strokeStyle = '#FF7043';
-    ctx.lineWidth = 2.2;
-    drawRoundedRect(ctx, px - 14, py - 9, 28, 22, 6);
-    ctx.stroke();
-
-    // Red dynamite sticks strapped across chest
-    ctx.fillStyle = '#E53935';
-    ctx.fillRect(px - 8, py - 5, 4, 12);
-    ctx.fillRect(px - 2, py - 5, 4, 12);
-    ctx.fillRect(px + 4, py - 5, 4, 12);
-
-    // Head + beard + safety goggles
-    ctx.fillStyle = '#FFCCBC';
-    drawCircle(ctx, px, py - 15, 10.5);
-    ctx.fill();
-    ctx.fillStyle = '#D7CCC8';
-    ctx.fillRect(px - 7, py - 12, 14, 7);
-    ctx.fillStyle = '#FFB300';
-    ctx.fillRect(px - 8, py - 19, 6, 4);
-    ctx.fillRect(px + 2, py - 19, 6, 4);
   }
 
   // Weapon Barrel
@@ -1434,6 +1345,8 @@ function drawKamikazeEnemy(ctx, ex, ey, dir, sway, flash, pulse, faction, enemy)
     }
   } else if (faction === 'ALIEN' && enemy) {
     drawAlienEnemy(ctx, enemy, ex, ey, dir, sway, flash, pulse);
+  } else if (faction === 'VAMPIRE' && enemy) {
+    drawVampireEnemy(ctx, enemy, ex, ey, dir, sway, flash, pulse);
   } else if (faction === 'ROBOT' && enemy) {
     drawRobotEnemy(ctx, enemy, ex, ey, dir, sway, flash, pulse);
   } else {
@@ -1522,42 +1435,49 @@ function drawRobotEnemy(ctx, enemy, ex, ey, dir, sway, flash, pulse) {
 
 function drawVampireEnemy(ctx, enemy, ex, ey, dir, sway, flash, pulse) {
   const isBrute = enemy.kind === 'ZOMBIE_BRUTE';
-  const rScale = isBrute ? 1.45 : 1.0;
+  const size = isBrute ? 70 : 50;
+  const frameIdx = sway >= 0 ? 0 : 1;
 
-  // Bat wings cape silhouette
-  ctx.fillStyle = flash ? '#FFFFFF' : '#4A001F';
-  ctx.beginPath();
-  ctx.moveTo(ex, ey - 6);
-  ctx.lineTo(ex - 22 * rScale, ey - 16 + sway * 0.5);
-  ctx.lineTo(ex - 14 * rScale, ey + 14);
-  ctx.lineTo(ex + 14 * rScale, ey + 14);
-  ctx.lineTo(ex + 22 * rScale, ey - 16 - sway * 0.5);
-  ctx.closePath();
-  ctx.fill();
+  // Gothic blood-mist & variant atmospheric aura under sprite
+  if (enemy.kind === 'TOXIC_ZOMBIE') {
+    ctx.fillStyle = `rgba(118, 255, 3, ${(0.20 + 0.14 * pulse).toFixed(2)})`;
+    drawCircle(ctx, ex, ey + 2, 24);
+    ctx.fill();
+  } else if (enemy.kind === 'SPITTER_ZOMBIE') {
+    ctx.fillStyle = `rgba(213, 0, 249, ${(0.22 + 0.14 * pulse).toFixed(2)})`;
+    drawCircle(ctx, ex, ey + 2, 25);
+    ctx.fill();
+  } else if (enemy.kind === 'FROST_ZOMBIE') {
+    ctx.fillStyle = `rgba(0, 229, 255, ${(0.20 + 0.14 * pulse).toFixed(2)})`;
+    drawCircle(ctx, ex, ey + 2, 25);
+    ctx.fill();
+  } else if (enemy.kind === 'HAZMAT_BOMBER') {
+    ctx.fillStyle = `rgba(255, 87, 34, ${(0.24 + 0.16 * pulse).toFixed(2)})`;
+    drawCircle(ctx, ex, ey + 2, 26);
+    ctx.fill();
+  } else if (isBrute) {
+    ctx.fillStyle = `rgba(255, 23, 68, ${(0.22 + 0.14 * pulse).toFixed(2)})`;
+    drawCircle(ctx, ex, ey, 36);
+    ctx.fill();
+  } else {
+    ctx.fillStyle = `rgba(183, 28, 28, ${(0.18 + 0.12 * pulse).toFixed(2)})`;
+    drawCircle(ctx, ex, ey + 2, 24);
+    ctx.fill();
+  }
 
-  // Crimson tunic
-  ctx.fillStyle = flash ? '#FFFFFF' : '#2D0A18';
-  drawRoundedRect(ctx, ex - 12 * rScale, ey - 8 * rScale, 24 * rScale, 22 * rScale, 6);
-  ctx.fill();
-  ctx.strokeStyle = '#FF4F9A';
-  ctx.lineWidth = 1.6;
-  ctx.stroke();
-
-  // Pale head + pointed ears
-  ctx.fillStyle = flash ? '#FFFFFF' : '#ECE0E6';
-  drawCircle(ctx, ex, ey - 15 * rScale, 10 * rScale);
-  ctx.fill();
-
-  // Ruby eyes & fangs
-  ctx.fillStyle = `rgba(255, 23, 68, ${(0.8 + 0.2 * pulse).toFixed(2)})`;
-  drawCircle(ctx, ex + dir * 4 * rScale, ey - 16 * rScale, 2.8 * rScale);
-  ctx.fill();
-  ctx.fillStyle = '#FFFFFF';
-  ctx.beginPath();
-  ctx.moveTo(ex + dir * 3 - 2, ey - 11 * rScale);
-  ctx.lineTo(ex + dir * 3, ey - 7 * rScale);
-  ctx.lineTo(ex + dir * 3 + 2, ey - 11 * rScale);
-  ctx.fill();
+  const sprite = getVampirePixelSprite(enemy.kind, frameIdx, flash);
+  if (sprite) {
+    ctx.save();
+    ctx.translate(ex, ey);
+    ctx.scale(dir, 1);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(sprite, -size / 2, -size / 2 - 4, size, size);
+    ctx.restore();
+  } else {
+    ctx.fillStyle = flash ? '#FFFFFF' : '#4A001F';
+    drawCircle(ctx, ex, ey, isBrute ? 30 : 20);
+    ctx.fill();
+  }
 }
 
 function drawZombieFactionEnemy(ctx, enemy, ex, ey, dir, sway, flash, pulse) {
@@ -1607,7 +1527,10 @@ function drawZombieFactionEnemy(ctx, enemy, ex, ey, dir, sway, flash, pulse) {
 }
 
 function drawBossEntity(ctx, enemy, ex, ey, dir, flash, pulse) {
-  const boss = BOSS_KINDS[enemy.bossKind || 'DALTON'];
+  const bossKind = enemy.bossKind || 'DALTON';
+  const boss = BOSS_KINDS[bossKind] || BOSS_KINDS.DALTON;
+  const frameIdx = Math.sin(enemy.walkPhase || 0) >= 0 ? 0 : 1;
+
   ctx.save();
   ctx.globalAlpha = 0.24 + 0.14 * pulse;
   ctx.fillStyle = boss.accentColor;
@@ -1615,95 +1538,46 @@ function drawBossEntity(ctx, enemy, ex, ey, dir, flash, pulse) {
   ctx.fill();
   ctx.restore();
 
-  if (enemy.bossKind === 'PROFE_FER') {
-    // Regal Final Boss Profe Fer look
-    ctx.fillStyle = flash ? '#FFFFFF' : '#FFF0F5';
-    drawRoundedRect(ctx, ex - 32, ey - 22, 64, 48, 14);
-    ctx.fill();
-    ctx.strokeStyle = '#FF4F9A';
-    ctx.lineWidth = 4;
-    drawRoundedRect(ctx, ex - 32, ey - 22, 64, 48, 14);
-    ctx.stroke();
-
-    // Tie / heart crest
-    ctx.fillStyle = '#FF1744';
-    drawHeartShape(ctx, ex, ey + 2, 11);
-    ctx.fill();
-
-    ctx.fillStyle = flash ? '#FFFFFF' : '#FFCCBC';
-    drawCircle(ctx, ex, ey - 30, 18);
-    ctx.fill();
-    // Glasses
-    ctx.strokeStyle = '#2B1120';
-    ctx.lineWidth = 2.6;
-    ctx.strokeRect(ex - 14, ey - 35, 11, 8);
-    ctx.strokeRect(ex + 3, ey - 35, 11, 8);
-
-    // Floating heart halo
+  // Distinctive characteristic visual aura per boss
+  if (bossKind === 'PROFE_FER') {
+    // Floating lethal heart halo around the final boss character
     const hAngle = enemy.bohrOrbitAngle || 0;
     for (let i = 0; i < 4; i++) {
       const a = hAngle + (i * Math.PI) / 2;
       ctx.fillStyle = '#FF4F9A';
-      drawHeartShape(ctx, ex + Math.cos(a) * 68, ey + Math.sin(a) * 68, 7);
+      drawHeartShape(ctx, ex + Math.cos(a) * 68, ey + Math.sin(a) * 68, 7.5);
       ctx.fill();
     }
-  } else if (enemy.bossKind === 'ALFRED_NOBEL') {
-    // Inventor Alfred Nobel: heavy lab coat, safety goggles, dynamite bandolier & lit stick
-    ctx.fillStyle = flash ? '#FFFFFF' : '#3E2723';
-    drawRoundedRect(ctx, ex - 32, ey - 22, 64, 48, 14);
-    ctx.fill();
-    ctx.strokeStyle = '#FF7043';
-    ctx.lineWidth = 3.5;
-    drawRoundedRect(ctx, ex - 32, ey - 22, 64, 48, 14);
+  } else if (bossKind === 'ALFRED_NOBEL') {
+    // Blazing ember danger halo around Alfred Nobel
+    ctx.strokeStyle = `rgba(255, 112, 67, ${(0.45 + 0.25 * pulse).toFixed(2)})`;
+    ctx.lineWidth = 2.6;
+    ctx.setLineDash([8, 6]);
+    drawCircle(ctx, ex, ey, 56);
     ctx.stroke();
+    ctx.setLineDash([]);
+  }
 
-    // Dynamite bandolier belt across torso
-    ctx.fillStyle = '#D32F2F';
-    for (let dx = -18; dx <= 12; dx += 10) {
-      ctx.fillRect(ex + dx, ey - 10, 7, 22);
-      ctx.fillStyle = '#263238';
-      ctx.fillRect(ex + dx, ey - 1, 7, 4);
-      ctx.fillStyle = '#D32F2F';
-    }
-
-    // Head, beard & amber blast goggles
-    ctx.fillStyle = flash ? '#FFFFFF' : '#FFCCBC';
-    drawCircle(ctx, ex, ey - 30, 18);
-    ctx.fill();
-    ctx.fillStyle = flash ? '#FFFFFF' : '#CFD8DC';
-    drawRoundedRect(ctx, ex - 12, ey - 25, 24, 13, 6);
-    ctx.fill();
-    ctx.fillStyle = '#FFB300';
-    ctx.fillRect(ex - 14, ey - 36, 11, 7);
-    ctx.fillRect(ex + 3, ey - 36, 11, 7);
-    ctx.strokeStyle = '#263238';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(ex - 14, ey - 36, 11, 7);
-    ctx.strokeRect(ex + 3, ey - 36, 11, 7);
-
-    // Raised hand holding lit dynamite bundle
-    const hx = ex + dir * 34;
-    const hy = ey - 18;
-    ctx.fillStyle = '#E53935';
-    drawRoundedRect(ctx, hx - 5, hy - 11, 10, 22, 3);
-    ctx.fill();
-    ctx.fillStyle = pulse > 0.5 ? '#FFEA00' : '#FF5722';
-    drawCircle(ctx, hx, hy - 16, 5 + pulse * 2);
-    ctx.fill();
+  const sprite = getBossPixelSprite(bossKind, frameIdx, flash);
+  if (sprite) {
+    const spriteW = bossKind === 'PROFE_FER' ? 74 : 74;
+    const spriteH = bossKind === 'PROFE_FER' ? 86 : 80;
+    ctx.save();
+    ctx.translate(ex, ey - 4);
+    ctx.scale(dir, 1);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(sprite, -spriteW / 2, -spriteH / 2, spriteW, spriteH);
+    ctx.restore();
   } else {
-    ctx.fillStyle = flash ? '#FFFFFF' : '#2A1F33';
-    drawRoundedRect(ctx, ex - 30, ey - 22, 60, 46, 14);
-    ctx.fill();
-    ctx.strokeStyle = boss.accentColor;
-    ctx.lineWidth = 3.5;
-    drawRoundedRect(ctx, ex - 30, ey - 22, 60, 46, 14);
-    ctx.stroke();
-
     ctx.fillStyle = flash ? '#FFFFFF' : boss.accentColor;
-    drawCircle(ctx, ex, ey - 28, 18);
+    drawCircle(ctx, ex, ey, 34);
     ctx.fill();
-    ctx.fillStyle = '#FFFFFF';
-    drawCircle(ctx, ex + dir * 6, ey - 30, 4);
+  }
+
+  if (bossKind === 'ALFRED_NOBEL') {
+    // Live glowing fuse glint near his raised dynamite bundle
+    ctx.fillStyle = pulse > 0.5 ? '#FFEA00' : '#FF5722';
+    drawCircle(ctx, ex + dir * 24, ey - 38, 4.5 + pulse * 2);
     ctx.fill();
   }
 

@@ -19,6 +19,10 @@ import {
   renderWorld,
 } from './renderer.js';
 import {
+  getBossPixelSprite,
+  getHeroSurvivorSprite,
+} from './pixelSprites.js';
+import {
   CloudSyncService,
   loadLocalSettings,
   saveLocalSettings,
@@ -1294,16 +1298,33 @@ async function bootstrap() {
       const ctaColor = active ? '#0E1310' : unlocked ? hero.accentColor : '#72897B';
 
       card.innerHTML = `
-        <div class="row-between">
-          <div>
-            <strong style="color:${unlocked ? hero.accentColor : '#72897B'}">${hero.displayName}</strong>
-            <div class="small-label muted-label">${hero.subtitle}</div>
+        <div class="row-between" style="gap:8px;align-items:center">
+          <div style="display:flex;align-items:center;gap:8px;min-width:0">
+            <canvas class="hero-preview-canvas" width="42" height="46" style="width:42px;height:46px;image-rendering:pixelated;border-radius:8px;background:rgba(14,19,16,0.7);border:1px solid ${unlocked ? hero.accentColor : 'rgba(114,137,123,0.35)'};flex:none;opacity:${unlocked ? 1 : 0.45}"></canvas>
+            <div style="min-width:0">
+              <strong style="color:${unlocked ? hero.accentColor : '#72897B'}">${hero.displayName}</strong>
+              <div class="small-label muted-label">${hero.subtitle}</div>
+            </div>
           </div>
           <span>${!unlocked ? '🔒' : active ? '✓' : ''}</span>
         </div>
         <p class="muted-copy">${hero.abilityDescription}</p>
         <div class="hero-cta" style="background:${ctaBg};color:${ctaColor}">${ctaText}</div>
       `;
+      const previewCanvas = card.querySelector('.hero-preview-canvas');
+      if (previewCanvas) {
+        const pCtx = previewCanvas.getContext('2d');
+        const sprite = hero.id === 'COMMANDO'
+          ? getHeroSurvivorSprite(0)
+          : getBossPixelSprite(hero.id, 0, false);
+        if (pCtx && sprite) {
+          pCtx.imageSmoothingEnabled = false;
+          const aspect = sprite.width / Math.max(1, sprite.height);
+          const drawH = 40;
+          const drawW = Math.round(drawH * aspect);
+          pCtx.drawImage(sprite, Math.round((42 - drawW) / 2), 3, drawW, drawH);
+        }
+      }
       card.addEventListener('click', () => {
         if (sim.selectPlayableHero(hero.id)) syncAllDom();
       });
