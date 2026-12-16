@@ -14,7 +14,9 @@ import {
   WORLD_HEIGHT,
   WORLD_WIDTH,
   bossForWave,
+  bossTierDescription,
   factionForBossCount,
+  JUNGLE_DECOR,
   maxAtomicNumberForBossTier,
 } from '../js/constants.js';
 import { GameSimulation, UPGRADE_ALERT_DURATION_MS } from '../js/gameEngine.js';
@@ -28,8 +30,10 @@ import {
   getAlienUfoPixelSprite,
   getBossPixelSprite,
   getGrassPatternCanvas,
+  getHeroBodyPixelSprite,
   getHeroSurvivorSprite,
   getPixelBushSprite,
+  getPixelPineTreeSprite,
   getPixelTentSprite,
   getPixelTreeSprite,
   getRobotMechPixelSprite,
@@ -2117,4 +2121,116 @@ test('Boss skins (Profe Fer solo reference & Dalton/Schrödinger/Bohr/Nobel scie
     globalThis.document = prevDoc;
   }
 });
+
+test('Articulated hero bodies, pine tree decor, pickups, and upgraded labs render cleanly for both aim directions', () => {
+  const prevDoc = globalThis.document;
+  const paintedPixels = new Map();
+  globalThis.document = {
+    createElement: (tag) => {
+      if (tag !== 'canvas') return {};
+      let w = 1;
+      let h = 1;
+      const pixels = [];
+      const canvas = {
+        get width() { return w; },
+        set width(val) { w = val; },
+        get height() { return h; },
+        set height(val) { h = val; },
+        getContext: () => ({
+          fillStyle: '',
+          fillRect: (x, y, rw, rh) => pixels.push({ x, y, rw, rh }),
+        }),
+      };
+      paintedPixels.set(canvas, pixels);
+      return canvas;
+    },
+  };
+
+  try {
+    const pine = getPixelPineTreeSprite();
+    assert.ok(pine && pine.width >= 16 && pine.height >= 16, 'Pine tree sprite should bake');
+
+    const allHeroes = ['COMMANDO', 'DALTON', 'SCHRODINGER', 'BOHR', 'ALFRED_NOBEL', 'PROFE_FER'];
+    for (const heroId of allHeroes) {
+      for (const f of [0, 1]) {
+        const body = getHeroBodyPixelSprite(heroId, f, false);
+        assert.ok(body && body.width >= 16 && body.height >= 18, `Hero body ${heroId} frame ${f} must bake`);
+      }
+    }
+
+    assert.ok(JUNGLE_DECOR.length >= 80, 'Expanded jungle decor should have >= 80 props');
+    const decorKinds = new Set(JUNGLE_DECOR.map((d) => d.kind));
+    for (const req of ['PALM_TREE', 'PINE_TREE', 'FERN_PATCH', 'MOSS_ROCKS', 'FLOWER_BED', 'WATER_PUDDLE', 'RUIN_PILLAR', 'CAMP_TORCH']) {
+      assert.ok(decorKinds.has(req), `Missing decor kind ${req}`);
+    }
+
+    const sim = new GameSimulation();
+    sim.startMission();
+    const noop = () => {};
+    let drawCalls = 0;
+    const mockCtx = {
+      fillStyle: '', strokeStyle: '', lineWidth: 1, globalAlpha: 1, font: '',
+      textAlign: 'center', textBaseline: 'middle', lineCap: 'butt', lineDashOffset: 0, imageSmoothingEnabled: true,
+      save: noop, restore: noop, scale: noop, translate: noop, rotate: noop,
+      beginPath: noop, closePath: noop, moveTo: noop, lineTo: noop, bezierCurveTo: noop,
+      arc: noop, ellipse: noop, roundRect: noop, rect: noop, fillRect: noop, strokeRect: noop,
+      fill: noop, stroke: noop, setLineDash: noop,
+      drawImage: () => { drawCalls += 1; },
+      createPattern: () => null,
+      measureText: (t) => ({ width: String(t).length * 8 }), fillText: noop,
+    };
+
+    // Place pickups near player and test rendering across all 6 heroes aiming left & right, and near each lab
+    sim.state.pickups = [
+      { id: 1, x: PLAYER_SPAWN_X + 55, y: PLAYER_SPAWN_Y, kind: 'ELEMENT_CAPSULE', elementSymbol: 'Au', atomicNumber: 79, radius: 18 },
+      { id: 2, x: PLAYER_SPAWN_X - 55, y: PLAYER_SPAWN_Y, kind: 'MEDKIT', healAmount: 24, radius: 16 },
+    ];
+    sim.state.muzzleFlashMs = 80;
+
+    for (const heroId of allHeroes) {
+      if (heroId !== 'COMMANDO') {
+        sim.state.unlockedBossHeroes.add(heroId);
+      }
+      assert.equal(sim.selectPlayableHero(heroId), true);
+      for (const aim of [0, Math.PI]) {
+        sim.state.player.aimAngleRad = aim;
+        assert.doesNotThrow(() => {
+          renderWorld(mockCtx, 1280, 720, sim.state, 4200, { controlMode: 'PC' });
+        });
+      }
+    }
+
+    // Pan camera across each lab to exercise all 6 upgraded laboratory exteriors
+    for (const lab of LAB_DEFINITIONS) {
+      sim.state.player.x = lab.x;
+      sim.state.player.y = lab.y + 80;
+      assert.doesNotThrow(() => {
+        renderWorld(mockCtx, 1280, 720, sim.state, 4200, { controlMode: 'PC' });
+      });
+    }
+  } finally {
+    globalThis.document = prevDoc;
+  }
+});
+
+test('Parenthetical unlock/wave details are removed and only upgrade modal is a floating window', async () => {
+  for (let tier = 0; tier <= 5; tier += 1) {
+    const desc = bossTierDescription(tier);
+    assert.ok(desc.length > 5);
+    assert.ok(!/\(Z[≤\s\d]/i.test(desc), `Unexpected (Z...) detail in tier ${tier}: ${desc}`);
+    assert.ok(!/\(Ol\./i.test(desc), `Unexpected (Ol.) detail in tier ${tier}: ${desc}`);
+  }
+
+  const fs = await import('node:fs');
+  const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const css = fs.readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
+  const labsJs = fs.readFileSync(new URL('../js/labsUi.js', import.meta.url), 'utf8');
+
+  assert.ok(html.includes('class="briefing-shell"'), 'Start menu should wrap columns in .briefing-shell');
+  assert.ok(!/\(Z[\s≤\d]|Ol\.\s*\d+|Zombies → Aliens/i.test(html), 'index.html should not have parenthetical unlock/wave tags');
+  assert.ok(!/\(Oleada\s+\d+\)|\(Ol\.\d+\)|\(Z≤/.test(labsJs), 'labsUi.js should not display parenthetical element/wave unlock tags');
+  assert.ok(css.includes('#upgrade-modal.modal-backdrop'), 'Upgrade modal should have scoped floating backdrop styling');
+  assert.ok(css.includes('#upgrade-modal .upgrade-panel'), 'Upgrade modal should have scoped floating panel styling');
+});
+
 

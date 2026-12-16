@@ -132,24 +132,105 @@ export const WORLD_OBSTACLES = [
 ];
 
 export const JUNGLE_DECOR = [
-  { x: 320, y: 360, scale: 1.15, kind: 'PALM_TREE' },
-  { x: 1180, y: 310, scale: 1.0, kind: 'PALM_TREE' },
-  { x: 2160, y: 340, scale: 1.1, kind: 'PALM_TREE' },
-  { x: 3240, y: 420, scale: 1.2, kind: 'PALM_TREE' },
-  { x: 340, y: 1680, scale: 1.1, kind: 'PALM_TREE' },
-  { x: 1280, y: 2060, scale: 1.05, kind: 'PALM_TREE' },
-  { x: 2460, y: 2100, scale: 1.15, kind: 'PALM_TREE' },
-  { x: 3280, y: 1980, scale: 1.1, kind: 'PALM_TREE' },
-  { x: 1500, y: 820, scale: 0.9, kind: 'FERN_PATCH' },
-  { x: 2080, y: 830, scale: 0.9, kind: 'FERN_PATCH' },
-  { x: 960, y: 1540, scale: 1.0, kind: 'FERN_PATCH' },
-  { x: 2560, y: 1460, scale: 1.0, kind: 'FERN_PATCH' },
-  { x: 560, y: 1080, scale: 0.95, kind: 'MOSS_ROCKS' },
-  { x: 2980, y: 1280, scale: 0.95, kind: 'MOSS_ROCKS' },
+  // Lush Broadleaf & Palm Canopy Trees (outer meadow & scenic groves)
+  { x: 260, y: 280, scale: 1.2, kind: 'PALM_TREE' },
+  { x: 520, y: 240, scale: 1.05, kind: 'PINE_TREE' },
+  { x: 1120, y: 260, scale: 1.1, kind: 'PALM_TREE' },
+  { x: 1380, y: 240, scale: 1.15, kind: 'PINE_TREE' },
+  { x: 2220, y: 260, scale: 1.1, kind: 'PALM_TREE' },
+  { x: 2480, y: 230, scale: 1.2, kind: 'PINE_TREE' },
+  { x: 3260, y: 310, scale: 1.22, kind: 'PALM_TREE' },
+  { x: 3410, y: 580, scale: 1.1, kind: 'PINE_TREE' },
+  { x: 240, y: 680, scale: 1.1, kind: 'PINE_TREE' },
+  { x: 290, y: 1580, scale: 1.18, kind: 'PALM_TREE' },
+  { x: 460, y: 2050, scale: 1.12, kind: 'PINE_TREE' },
+  { x: 840, y: 2120, scale: 1.15, kind: 'PALM_TREE' },
+  { x: 1320, y: 2140, scale: 1.1, kind: 'PALM_TREE' },
+  { x: 2280, y: 2150, scale: 1.15, kind: 'PINE_TREE' },
+  { x: 2620, y: 2080, scale: 1.18, kind: 'PALM_TREE' },
+  { x: 3290, y: 1960, scale: 1.15, kind: 'PALM_TREE' },
+  { x: 3390, y: 1480, scale: 1.12, kind: 'PINE_TREE' },
+  { x: 3120, y: 920, scale: 1.05, kind: 'PALM_TREE' },
+  { x: 440, y: 1280, scale: 1.05, kind: 'PINE_TREE' },
+  { x: 1080, y: 680, scale: 1.0, kind: 'PINE_TREE' },
+  { x: 2520, y: 520, scale: 1.05, kind: 'PALM_TREE' },
+  { x: 1460, y: 1620, scale: 1.08, kind: 'PINE_TREE' },
+  { x: 2140, y: 1640, scale: 1.05, kind: 'PALM_TREE' },
+  { x: 2680, y: 1360, scale: 1.05, kind: 'PINE_TREE' },
+  { x: 880, y: 1640, scale: 1.1, kind: 'PALM_TREE' },
+
+  // Flowering Wild Bushes & Fern Clusters
+  { x: 1500, y: 820, scale: 0.95, kind: 'FERN_PATCH' },
+  { x: 2080, y: 830, scale: 0.95, kind: 'FERN_PATCH' },
+  { x: 960, y: 1540, scale: 1.05, kind: 'FERN_PATCH' },
+  { x: 2560, y: 1460, scale: 1.05, kind: 'FERN_PATCH' },
+  { x: 2480, y: 700, scale: 1.0, kind: 'FERN_PATCH' },
+  { x: 640, y: 760, scale: 1.0, kind: 'FERN_PATCH' },
+  { x: 1340, y: 760, scale: 0.9, kind: 'FERN_PATCH' },
+  { x: 2240, y: 720, scale: 0.95, kind: 'FERN_PATCH' },
+  { x: 1480, y: 1480, scale: 0.9, kind: 'FERN_PATCH' },
+  { x: 2090, y: 1470, scale: 0.9, kind: 'FERN_PATCH' },
+  { x: 660, y: 1780, scale: 1.05, kind: 'FERN_PATCH' },
+  { x: 1180, y: 1920, scale: 1.0, kind: 'FERN_PATCH' },
+  { x: 2420, y: 1900, scale: 1.0, kind: 'FERN_PATCH' },
+  { x: 3060, y: 1620, scale: 1.0, kind: 'FERN_PATCH' },
+  { x: 3080, y: 520, scale: 0.95, kind: 'FERN_PATCH' },
+  { x: 1660, y: 580, scale: 0.95, kind: 'FERN_PATCH' },
+  { x: 1940, y: 580, scale: 0.95, kind: 'FERN_PATCH' },
+  { x: 1640, y: 1840, scale: 0.95, kind: 'FERN_PATCH' },
+  { x: 1960, y: 1840, scale: 0.95, kind: 'FERN_PATCH' },
+
+  // Mossy Boulders & Rock Formations
+  { x: 560, y: 1080, scale: 1.0, kind: 'MOSS_ROCKS' },
+  { x: 2980, y: 1280, scale: 1.0, kind: 'MOSS_ROCKS' },
+  { x: 860, y: 840, scale: 0.95, kind: 'MOSS_ROCKS' },
+  { x: 1360, y: 420, scale: 1.05, kind: 'MOSS_ROCKS' },
+  { x: 2240, y: 440, scale: 1.0, kind: 'MOSS_ROCKS' },
+  { x: 2740, y: 1060, scale: 0.95, kind: 'MOSS_ROCKS' },
+  { x: 1440, y: 1820, scale: 1.05, kind: 'MOSS_ROCKS' },
+  { x: 2120, y: 1780, scale: 0.95, kind: 'MOSS_ROCKS' },
+  { x: 760, y: 1460, scale: 0.9, kind: 'MOSS_ROCKS' },
+  { x: 2980, y: 2040, scale: 1.1, kind: 'MOSS_ROCKS' },
+  { x: 460, y: 480, scale: 1.0, kind: 'MOSS_ROCKS' },
+
+  // Wildflower Meadow Beds
+  { x: 1660, y: 920, scale: 1.0, kind: 'FLOWER_BED' },
+  { x: 1940, y: 920, scale: 1.0, kind: 'FLOWER_BED' },
+  { x: 1660, y: 1460, scale: 1.0, kind: 'FLOWER_BED' },
+  { x: 1940, y: 1460, scale: 1.0, kind: 'FLOWER_BED' },
+  { x: 1020, y: 1120, scale: 1.05, kind: 'FLOWER_BED' },
+  { x: 2560, y: 1020, scale: 1.05, kind: 'FLOWER_BED' },
+  { x: 1120, y: 1380, scale: 1.0, kind: 'FLOWER_BED' },
+  { x: 2440, y: 1380, scale: 1.0, kind: 'FLOWER_BED' },
+  { x: 720, y: 980, scale: 1.0, kind: 'FLOWER_BED' },
+  { x: 2880, y: 920, scale: 1.0, kind: 'FLOWER_BED' },
+  { x: 1580, y: 2060, scale: 1.05, kind: 'FLOWER_BED' },
+  { x: 2020, y: 2060, scale: 1.05, kind: 'FLOWER_BED' },
+
+  // Stone-Rimmed Meadow Springs
   { x: 1650, y: 1640, scale: 1.0, kind: 'WATER_PUDDLE' },
   { x: 2150, y: 1140, scale: 0.9, kind: 'WATER_PUDDLE' },
   { x: 1120, y: 1140, scale: 0.9, kind: 'WATER_PUDDLE' },
-  { x: 2480, y: 700, scale: 0.95, kind: 'FERN_PATCH' },
+  { x: 2660, y: 1680, scale: 0.95, kind: 'WATER_PUDDLE' },
+  { x: 960, y: 740, scale: 0.9, kind: 'WATER_PUDDLE' },
+
+  // Ancient Mossy Ruin Pillars
+  { x: 1480, y: 1020, scale: 1.0, kind: 'RUIN_PILLAR' },
+  { x: 2120, y: 1020, scale: 1.0, kind: 'RUIN_PILLAR' },
+  { x: 1480, y: 1380, scale: 1.0, kind: 'RUIN_PILLAR' },
+  { x: 2120, y: 1380, scale: 1.0, kind: 'RUIN_PILLAR' },
+  { x: 1560, y: 480, scale: 1.05, kind: 'RUIN_PILLAR' },
+  { x: 2040, y: 480, scale: 1.05, kind: 'RUIN_PILLAR' },
+
+  // Warm Camp Lantern Posts along central crossroads
+  { x: 1650, y: 1075, scale: 1.0, kind: 'CAMP_TORCH' },
+  { x: 1950, y: 1075, scale: 1.0, kind: 'CAMP_TORCH' },
+  { x: 1650, y: 1325, scale: 1.0, kind: 'CAMP_TORCH' },
+  { x: 1950, y: 1325, scale: 1.0, kind: 'CAMP_TORCH' },
+  { x: 920, y: 1210, scale: 1.0, kind: 'CAMP_TORCH' },
+  { x: 2660, y: 770, scale: 1.0, kind: 'CAMP_TORCH' },
+  { x: 2680, y: 1660, scale: 1.0, kind: 'CAMP_TORCH' },
+  { x: 1800, y: 640, scale: 1.0, kind: 'CAMP_TORCH' },
 ];
 
 export const WEAPON_TYPES = {
@@ -248,12 +329,12 @@ export function maxAtomicNumberForBossTier(bossesDefeatedCount) {
 }
 
 export function bossTierDescription(bossesDefeatedCount) {
-  if (bossesDefeatedCount <= 0) return 'Fase Zombie • Nivel 1 (Z 1–20) • Jefe: Dalton';
-  if (bossesDefeatedCount === 1) return 'Fase Alien • Nivel 2 (Z 1–54) • Jefe: Schrödinger';
-  if (bossesDefeatedCount === 2) return 'Fase Alien • Nivel 3 (Z 1–86) • Jefe: Bohr';
-  if (bossesDefeatedCount === 3) return 'Fase Vampiro • Z 1–118 • Jefe: Alfred Nobel';
-  if (bossesDefeatedCount === 4) return 'Fase Robot • Z 1–118 • Jefe Final: Profe Fer';
-  return 'Fase Robot • Z 1–118 • ¡Profe Fer derrotado!';
+  if (bossesDefeatedCount <= 0) return 'Fase Zombie • Nivel 1 • Jefe: Dalton';
+  if (bossesDefeatedCount === 1) return 'Fase Alien • Nivel 2 • Jefe: Schrödinger';
+  if (bossesDefeatedCount === 2) return 'Fase Alien • Nivel 3 • Jefe: Bohr';
+  if (bossesDefeatedCount === 3) return 'Fase Vampiro • Jefe: Alfred Nobel';
+  if (bossesDefeatedCount === 4) return 'Fase Robot • Jefe Final: Profe Fer';
+  return 'Fase Robot • ¡Profe Fer derrotado!';
 }
 
 export const PLAYABLE_HEROES = {

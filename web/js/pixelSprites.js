@@ -399,6 +399,36 @@ export function getPixelTreeSprite() {
   });
 }
 
+const PIXEL_PINE_MATRIX = [
+  '.......kkkk.......',
+  '......kLLLLk......',
+  '.....kLLMMMLk.....',
+  '....kLLMMMMMDk....',
+  '.....kDDDDDDk.....',
+  '....kLLMMMMMMk....',
+  '...kLLMMMMMMMDk...',
+  '..kLLMMMDDDDMDDk..',
+  '...kkDDDDDDDDkk...',
+  '..kLLMMMMMMMMMDk..',
+  '.kLLMMMMDDDDMMMDk.',
+  'kLLMMMDDDDDDDDMDDk',
+  '.kkkDDDDDDDDDDkkk.',
+  '.......kttk.......',
+  '.......ktTk.......',
+  '......kkttkk......',
+];
+
+export function getPixelPineTreeSprite() {
+  return bakeMatrix('env_pixel_pine', PIXEL_PINE_MATRIX, {
+    k: '#152817',
+    L: '#63CC52',
+    M: '#34913A',
+    D: '#1D5E29',
+    t: '#5B3820',
+    T: '#7C4D2D',
+  });
+}
+
 const PIXEL_TENT_MATRIX = [
   '.......kkkk.......',
   '......kcccck......',
@@ -1366,4 +1396,342 @@ export function getBossPixelSprite(bossKind, frameIdx, flash = false) {
             : DALTON_BOSS_FRAMES;
   return bakeMatrix(key, frames[f], palette);
 }
+
+// ---------------------------------------------------------------------------
+// 8. PLAYABLE HERO COMBAT BODY SPRITES (no static side-hanging arms;
+//    articulated arms & unique hero weapons are drawn live along aimAngleRad)
+// ---------------------------------------------------------------------------
+const HERO_COMMANDO_BODY_FRAMES = [
+  [
+    '.......kkkkkk.......',
+    '.....kkhhhhhhkk.....',
+    '....khhHhhhhHhhk....',
+    '....khhhhhhhhhhk....',
+    '...kkhhggggggggkk...',
+    '...kshgvvvvvvvgsk...',
+    '....kkgvvWWvvvgk....',
+    '.....kgvvvvvvvgk....',
+    '.....kkgrrrrrgk.....',
+    '...kkbbkrrrrrrkk....',
+    '..kbbbkccmmmccck....',
+    '..kbbkccmmmmmcck....',
+    '..kbbkcmmccmmcmk....',
+    '..kbbkccmmmmmcck....',
+    '...kkk.kcccccck.....',
+    '.......kppppppk.....',
+    '......kppk..kppk....',
+    '......kppk..kppk....',
+    '.....kbbbk..kbbbk...',
+    '.....kkkk....kkkk...',
+  ],
+  [
+    '.......kkkkkk.......',
+    '.....kkhhhhhhkk.....',
+    '....khhHhhhhHhhk....',
+    '....khhhhhhhhhhk....',
+    '...kkhhggggggggkk...',
+    '...kshgvvvvvvvgsk...',
+    '....kkgvvWWvvvgk....',
+    '.....kgvvvvvvvgk....',
+    '.....kkgrrrrrgk.....',
+    '...kkbbkrrrrrrkk....',
+    '..kbbbkccmmmccck....',
+    '..kbbkccmmmmmcck....',
+    '..kbbkcmmccmmcmk....',
+    '..kbbkccmmmmmcck....',
+    '...kkk.kcccccck.....',
+    '.......kppppppk.....',
+    '......kppkkppk......',
+    '......kbbkkbbk......',
+    '......kkkk.kkkk.....',
+    '....................',
+  ],
+];
+
+const DALTON_BODY_FRAMES = [
+  [
+    '.......kkkkkkkk.....',
+    '......ksHHsssssk....',
+    '.....kssHsssssssk...',
+    '.....kssssssssssk...',
+    '....ksssseeeseeesk..',
+    '....ksskeggeeggeksk.',
+    '.....kssseeeseeesk..',
+    '.....kssssssssssk...',
+    '......kkSSSSSSkk....',
+    '.....kkwwkttkwwkk...',
+    '....kwwwwkttkwwwwk..',
+    '....kwwwwwtkwwwwwk..',
+    '....kwwcCkwwkwwwwk..',
+    '....kwwcckwwkwwwwk..',
+    '.....kwwwwwwwwwwk...',
+    '.....kwwwwwwwwwwk...',
+    '......kwwkkwwk......',
+    '......kppkkppk......',
+    '.....kppk..kppk.....',
+    '....kwwpk..kpwwk....',
+    '....kkkk....kkkk....',
+  ],
+  [
+    '.......kkkkkkkk.....',
+    '......ksHHsssssk....',
+    '.....kssHsssssssk...',
+    '.....kssssssssssk...',
+    '....ksssseeeseeesk..',
+    '....ksskeggeeggeksk.',
+    '.....kssseeeseeesk..',
+    '.....kssssssssssk...',
+    '......kkSSSSSSkk....',
+    '.....kkwwkttkwwkk...',
+    '....kwwwwkttkwwwwk..',
+    '....kwwwwwtkwwwwwk..',
+    '....kwwcCkwwkwwwwk..',
+    '....kwwcckwwkwwwwk..',
+    '.....kwwwwwwwwwwk...',
+    '.....kwwwwwwwwwwk...',
+    '......kwwkkwwk......',
+    '.....kppk..kppk.....',
+    '.....kppk..kppk.....',
+    '....kwwpk..kpwwk....',
+    '....kkkk....kkkk....',
+  ],
+];
+
+const SCHRODINGER_BODY_FRAMES = [
+  [
+    '....kk........kk....',
+    '...kaakkkkkkkkaak...',
+    '...kaahhhhhhhhaak...',
+    '...khhmhhhhhhmhhk...',
+    '...khhsssssssshhk...',
+    '..ksssseeeseeessk...',
+    '..ksskeggeeggeksk...',
+    '...kssseeeseeessk...',
+    '...kssssssssssssk...',
+    '....kkSSSSSSSSkk....',
+    '...kkwwkttkwwkk.....',
+    '..kwwwwkttkwwwwk....',
+    '..kwwqQkttkwwwwk....',
+    '..kwwqqkwwwwwwwk....',
+    '...kwwwwwwwwwwk.....',
+    '...kwwwwwwwwwwk.....',
+    '....kwwkkwwk........',
+    '....kppkkppk........',
+    '...kppk..kppk.......',
+    '..kwwpk..kpwwk......',
+    '..kkkk....kkkk......',
+  ],
+  [
+    '....kk........kk....',
+    '...kaakkkkkkkkaak...',
+    '...kaahhhhhhhhaak...',
+    '...khhmhhhhhhmhhk...',
+    '...khhsssssssshhk...',
+    '..ksssseeeseeessk...',
+    '..ksskeggeeggeksk...',
+    '...kssseeeseeessk...',
+    '...kssssssssssssk...',
+    '....kkSSSSSSSSkk....',
+    '...kkwwkttkwwkk.....',
+    '..kwwwwkttkwwwwk....',
+    '..kwwQqkttkwwwwk....',
+    '..kwwqqkwwwwwwwk....',
+    '...kwwwwwwwwwwk.....',
+    '...kwwwwwwwwwwk.....',
+    '....kwwkkwwk........',
+    '...kppk..kppk.......',
+    '...kppk..kppk.......',
+    '..kwwpk..kpwwk......',
+    '..kkkk....kkkk......',
+  ],
+];
+
+const BOHR_BODY_FRAMES = [
+  [
+    '....kkkkkkkkk.......',
+    '...khhmhhmhhhk......',
+    '..khhhhhhhhhhhk.....',
+    '..khhsssssssshhk....',
+    '.kssssseeeseeessk...',
+    '.kssskeggeeggeks....',
+    '..ksssseeeseeessk...',
+    '..kssssssssssssk....',
+    '...kkSSSSSSSSkk.....',
+    '..kkwwkttkwwkk......',
+    '.kwwwwkttkwwwwk.....',
+    '.kwwwyYkttkwwwk.....',
+    '.kwwwyykwwwwwwk.....',
+    '..kwwwwwwwwwwk......',
+    '..kwwwwwwwwwwk......',
+    '...kwwwkkwwk........',
+    '...kppkkppk.........',
+    '..kppk..kppk........',
+    '.kwwpk..kpwwk.......',
+    '.kkkk....kkkk.......',
+  ],
+  [
+    '....kkkkkkkkk.......',
+    '...khhmhhmhhhk......',
+    '..khhhhhhhhhhhk.....',
+    '..khhsssssssshhk....',
+    '.kssssseeeseeessk...',
+    '.kssskeggeeggeks....',
+    '..ksssseeeseeessk...',
+    '..kssssssssssssk....',
+    '...kkSSSSSSSSkk.....',
+    '..kkwwkttkwwkk......',
+    '.kwwwwkttkwwwwk.....',
+    '.kwwwYYkttkwwwk.....',
+    '.kwwwyykwwwwwwk.....',
+    '..kwwwwwwwwwwk......',
+    '..kwwwwwwwwwwk......',
+    '...kwwwkkwwk........',
+    '..kppk..kppk........',
+    '..kppk..kppk........',
+    '.kwwpk..kpwwk.......',
+    '.kkkk....kkkk.......',
+  ],
+];
+
+const ALFRED_NOBEL_BODY_FRAMES = [
+  [
+    '....kkkkkkkkk.......',
+    '...khhmhhmhhhk......',
+    '..khhhhhhhhhhhk.....',
+    '..khhsssssssshhk....',
+    '.kssssseeeseeessk...',
+    '.kssskeggeeggeksk...',
+    '..kssssMMMMMMsssk...',
+    '..ksssSMMMMMMSsk....',
+    '...kkSSSSSSSSkk.....',
+    '..kkwwdrrrrrdwwk....',
+    '.kwwwwkrrrrrkwwwk...',
+    '.kwwwwdrrrrrdwwwk...',
+    '.kwwwwkrrrrrkwwwk...',
+    '..kwwwwwwwwwwwwk....',
+    '..kwwwwwwwwwwwwk....',
+    '...kwwwkkwwk........',
+    '...kppkkppk.........',
+    '..kppk..kppk........',
+    '.kwwpk..kpwwk.......',
+    '.kkkk....kkkk.......',
+  ],
+  [
+    '....kkkkkkkkk.......',
+    '...khhmhhmhhhk......',
+    '..khhhhhhhhhhhk.....',
+    '..khhsssssssshhk....',
+    '.kssssseeeseeessk...',
+    '.kssskeggeeggeksk...',
+    '..kssssMMMMMMsssk...',
+    '..ksssSMMMMMMSsk....',
+    '...kkSSSSSSSSkk.....',
+    '..kkwwdrrrrrdwwk....',
+    '.kwwwwkrrrrrkwwwk...',
+    '.kwwwwdrrrrrdwwwk...',
+    '.kwwwwkrrrrrkwwwk...',
+    '..kwwwwwwwwwwwwk....',
+    '..kwwwwwwwwwwwwk....',
+    '...kwwwkkwwk........',
+    '..kppk..kppk........',
+    '..kppk..kppk........',
+    '.kwwpk..kpwwk.......',
+    '.kkkk....kkkk.......',
+  ],
+];
+
+const PROFE_FER_BODY_FRAMES = [
+  [
+    '......kkkkkkkkkk......',
+    '....kkhhhhhhhhhhkk....',
+    '...khhHhhhhhhhhsshk...',
+    '...khhhhhhhsssssshhk..',
+    '...khhhhhsssssssshhk..',
+    '...khhhseeeeseeeessk..',
+    '...khhhegegeegegeehk..',
+    '....khhseeeeseeeessk..',
+    '....khhhSSSSSSSSShk...',
+    '.....kkkCCkSSkCCkkk...',
+    '....kcccckcttkccck....',
+    '...kcccccWkttkWccck...',
+    '...kcckWckkttkWkWck...',
+    '...kccCCckkkkkkWkkck..',
+    '...kccCCCkkkkkkWWkck..',
+    '...kccCccCcckkccccck..',
+    '...kcckCCkcckkcckCCk..',
+    '....kkccCcckkccCcck...',
+    '......kcCCckkcCCck....',
+    '......kcccckkcccck....',
+    '......kkkkkkkkkkkk....',
+    '.......kppk..kppk.....',
+    '.......kpPk..kPpk.....',
+    '......kWWck..kcWWk....',
+    '......kkkkk..kkkkk....',
+  ],
+  [
+    '......kkkkkkkkkk......',
+    '....kkhhhhhhhhhhkk....',
+    '...khhHhhhhhhhhsshk...',
+    '...khhhhhhhsssssshhk..',
+    '...khhhhhsssssssshhk..',
+    '...khhhseeeeseeeessk..',
+    '...khhhegegeegegeehk..',
+    '....khhseeeeseeeessk..',
+    '....khhhSSSSSSSSShk...',
+    '.....kkkCCkSSkCCkkk...',
+    '....kcccckcttkccck....',
+    '...kcccccWkttkWccck...',
+    '...kcckWckkttkWkWck...',
+    '...kccCCckkkkkkWkkck..',
+    '...kccCCCkkkkkkWWkck..',
+    '...kccCccCcckkccccck..',
+    '...kcckCCkcckkcckCCk..',
+    '....kkccCcckkccCcck...',
+    '......kcCCckkcCCck....',
+    '......kcccckkcccck....',
+    '......kkkkkkkkkkkk....',
+    '......kppk....kppk....',
+    '......kpPk....kPpk....',
+    '.....kWWck....kcWWk...',
+    '.....kkkkk....kkkkk...',
+  ],
+];
+
+export function getHeroBodyPixelSprite(heroId, frameIdx, styleTheme = {}) {
+  const f = frameIdx % 2;
+  if (heroId === 'COMMANDO') {
+    const visor = styleTheme.visor || '#F49B38';
+    const trim = styleTheme.trim || '#6E754E';
+    const key = `hero_body_commando_${f}_${visor}_${trim}`;
+    return bakeMatrix(key, HERO_COMMANDO_BODY_FRAMES[f], {
+      k: '#111210',
+      h: '#5C3B24',
+      H: '#8A6238',
+      s: '#E8B088',
+      g: '#90A4AE',
+      v: visor,
+      W: '#FFF5E1',
+      r: '#4A4E52',
+      b: '#2A4A75',
+      c: '#6E754E',
+      m: '#4B3629',
+      p: '#2D3D52',
+    });
+  }
+
+  const normalized = BOSS_PALETTES[heroId] ? heroId : 'DALTON';
+  const key = `hero_body_${normalized}_${f}`;
+  const frames =
+    normalized === 'PROFE_FER'
+      ? PROFE_FER_BODY_FRAMES
+      : normalized === 'SCHRODINGER'
+        ? SCHRODINGER_BODY_FRAMES
+        : normalized === 'BOHR'
+          ? BOHR_BODY_FRAMES
+          : normalized === 'ALFRED_NOBEL'
+            ? ALFRED_NOBEL_BODY_FRAMES
+            : DALTON_BODY_FRAMES;
+  return bakeMatrix(key, frames[f], BOSS_PALETTES[normalized]);
+}
+
 

@@ -196,9 +196,9 @@ export class LabModalController {
     if (!selCollected) {
       const hint =
         sel.atomicNumber <= 20 ? 'Disponible en tu nivel actual — derrota zombies en la selva para obtener esta cápsula.' :
-        sel.atomicNumber <= 54 ? 'Bloqueado por nivel: derrota al Jefe Dalton (Oleada 10) para habilitar este rango atómico.' :
-        sel.atomicNumber <= 86 ? 'Bloqueado por nivel: derrota al Jefe Schrödinger (Oleada 20) para habilitar este rango.' :
-        'Bloqueado por nivel: derrota al Jefe Bohr (Oleada 30) para habilitar los elementos finales.';
+        sel.atomicNumber <= 54 ? 'Bloqueado por nivel: derrota al Jefe Dalton para habilitar este rango atómico.' :
+        sel.atomicNumber <= 86 ? 'Bloqueado por nivel: derrota al Jefe Schrödinger para habilitar este rango.' :
+        'Bloqueado por nivel: derrota al Jefe Bohr para habilitar los elementos finales.';
       inspectorHtml = `
         <div class="lab-card locked-inspector">
           <div class="lock-box ${selBossGated ? 'crimson' : ''}">🔒</div>
@@ -621,7 +621,7 @@ export class LabModalController {
           `);
         } else {
           const gated = el.atomicNumber > maxZ;
-          const reqText = el.atomicNumber <= 54 ? 'Vence a Dalton (Ol.10)' : el.atomicNumber <= 86 ? 'Vence a Schrödinger (Ol.20)' : 'Vence a Bohr (Ol.30)';
+          const reqText = el.atomicNumber <= 54 ? 'Vence a Dalton' : el.atomicNumber <= 86 ? 'Vence a Schrödinger' : 'Vence a Bohr';
           lockedTiles.push(`
             <div class="vault-locked-tile">
               <strong>🔒 Z=${el.atomicNumber}</strong>
@@ -649,7 +649,7 @@ export class LabModalController {
           <div class="lab-progress-inline">
             <strong class="amber-text small-label">★ COLECCIÓN ${collected.size}/118</strong>
             <div class="progress-bar small"><div class="progress-fill" style="width:${pct}%"></div></div>
-            <span class="emerald-text small-label">${esc(bossTierDescription(bossCount))} (Z≤${maxZ})</span>
+            <span class="emerald-text small-label">${esc(bossTierDescription(bossCount))}</span>
           </div>
           <button type="button" class="chip ${this.vaultOnlyCollected ? 'chip-active' : ''}" id="vault-filter-toggle">
             ${this.vaultOnlyCollected ? '✓ Solo conseguidos' : 'Ver todos (118)'}

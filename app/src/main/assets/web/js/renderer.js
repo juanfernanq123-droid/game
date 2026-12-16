@@ -10,8 +10,9 @@ import {
   getAlienUfoPixelSprite,
   getBossPixelSprite,
   getGrassPatternCanvas,
-  getHeroSurvivorSprite,
+  getHeroBodyPixelSprite,
   getPixelBushSprite,
+  getPixelPineTreeSprite,
   getPixelTentSprite,
   getPixelTreeSprite,
   getRobotMechPixelSprite,
@@ -127,10 +128,10 @@ export function renderWorld(ctx, viewW, viewH, state, nowMs, settings = {}, uiOp
   drawJungleTerrainAndTrails(ctx, state, camX, camY, viewWorldW, viewWorldH, nowMs);
 
   for (const dec of state.jungleDecor) {
-    if (dec.kind === 'PALM_TREE') continue;
+    if (dec.kind === 'PALM_TREE' || dec.kind === 'PINE_TREE') continue;
     if (dec.x < camX - 160 || dec.x > camX + viewWorldW + 160) continue;
     if (dec.y < camY - 160 || dec.y > camY + viewWorldH + 160) continue;
-    drawJungleDecorItem(ctx, dec, pulse);
+    drawJungleDecorItem(ctx, dec, pulse, nowMs);
   }
 
   for (const lab of state.labs) {
@@ -197,10 +198,10 @@ export function renderWorld(ctx, viewW, viewH, state, nowMs, settings = {}, uiOp
   }
 
   for (const dec of state.jungleDecor) {
-    if (dec.kind !== 'PALM_TREE') continue;
+    if (dec.kind !== 'PALM_TREE' && dec.kind !== 'PINE_TREE') continue;
     if (dec.x < camX - 190 || dec.x > camX + viewWorldW + 190) continue;
     if (dec.y < camY - 190 || dec.y > camY + viewWorldH + 190) continue;
-    drawJungleDecorItem(ctx, dec, pulse);
+    drawJungleDecorItem(ctx, dec, pulse, nowMs);
   }
 
   drawAmbientSpores(ctx, camX, camY, viewWorldW, viewWorldH, nowMs);
@@ -388,21 +389,30 @@ function drawJungleTerrainAndTrails(ctx, state, camX, camY, viewW, viewH, nowMs)
   }
 }
 
-function drawJungleDecorItem(ctx, dec, pulse) {
+function drawJungleDecorItem(ctx, dec, pulse, nowMs = 0) {
   const { x, y, scale: s, kind } = dec;
   if (kind === 'WATER_PUDDLE') {
-    // Stone-rimmed pixel camp well / meadow spring
+    // Stone-rimmed pixel camp well / meadow spring with lily pad glint
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.2)';
+    drawCircle(ctx, x + 2, y + 4, 27 * s);
+    ctx.fill();
     ctx.fillStyle = '#576057';
     drawCircle(ctx, x, y, 26 * s);
     ctx.fill();
     ctx.fillStyle = '#9AA198';
     drawCircle(ctx, x, y, 21 * s);
     ctx.fill();
+    ctx.fillStyle = '#0288D1';
+    drawCircle(ctx, x, y, 16 * s);
+    ctx.fill();
     ctx.fillStyle = '#29B6F6';
-    drawCircle(ctx, x, y, 15 * s);
+    drawCircle(ctx, x - 2 * s, y - 2 * s, 12 * s);
+    ctx.fill();
+    ctx.fillStyle = '#4EB332';
+    drawCircle(ctx, x + 6 * s, y + 4 * s, 4.5 * s);
     ctx.fill();
     ctx.fillStyle = `rgba(225, 245, 254, ${(0.45 + 0.25 * pulse).toFixed(2)})`;
-    ctx.fillRect(x - 7 * s, y - 6 * s, 9 * s, 4 * s);
+    ctx.fillRect(x - 8 * s, y - 7 * s, 9 * s, 3.5 * s);
   } else if (kind === 'FERN_PATCH') {
     const bushSprite = getPixelBushSprite();
     ctx.fillStyle = 'rgba(0, 0, 0, 0.18)';
@@ -414,17 +424,109 @@ function drawJungleDecorItem(ctx, dec, pulse) {
       const h = 30 * s;
       ctx.drawImage(bushSprite, Math.round(x - w / 2), Math.round(y - h / 2), Math.round(w), Math.round(h));
     }
-  } else if (kind === 'MOSS_ROCKS') {
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
-    ctx.fillRect(x - 22 * s, y + 4 * s, 44 * s, 16 * s);
-    ctx.fillStyle = '#576057';
-    ctx.fillRect(x - 22 * s, y - 14 * s, 30 * s, 24 * s);
-    ctx.fillStyle = '#8C9487';
-    ctx.fillRect(x - 19 * s, y - 11 * s, 24 * s, 18 * s);
+  } else if (kind === 'FLOWER_BED') {
+    ctx.fillStyle = '#3F8422';
+    ctx.beginPath();
+    ctx.ellipse(x, y + 2 * s, 22 * s, 13 * s, 0, 0, Math.PI * 2);
+    ctx.fill();
     ctx.fillStyle = '#4EB332';
-    ctx.fillRect(x - 18 * s, y - 13 * s, 14 * s, 7 * s);
-    ctx.fillStyle = '#767E75';
-    ctx.fillRect(x + 6 * s, y - 4 * s, 18 * s, 15 * s);
+    ctx.beginPath();
+    ctx.ellipse(x - 2 * s, y, 17 * s, 10 * s, 0, 0, Math.PI * 2);
+    ctx.fill();
+    const blooms = [
+      [-10, -3, '#FFF176'],
+      [-1, -6, '#FF80AB'],
+      [9, -2, '#81D4FA'],
+      [-5, 5, '#FFCC80'],
+      [7, 5, '#FFF59D'],
+    ];
+    for (const [bx, by, col] of blooms) {
+      ctx.fillStyle = col;
+      drawCircle(ctx, x + bx * s, y + by * s, 3.3 * s);
+      ctx.fill();
+      ctx.fillStyle = '#FFB300';
+      drawCircle(ctx, x + bx * s, y + by * s, 1.3 * s);
+      ctx.fill();
+    }
+  } else if (kind === 'MOSS_ROCKS') {
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.24)';
+    ctx.beginPath();
+    ctx.ellipse(x, y + 12 * s, 26 * s, 9 * s, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#262D27';
+    drawRoundedRect(ctx, x - 23 * s, y - 15 * s, 32 * s, 25 * s, 7);
+    ctx.fill();
+    ctx.fillStyle = '#798175';
+    drawRoundedRect(ctx, x - 21 * s, y - 13 * s, 28 * s, 21 * s, 6);
+    ctx.fill();
+    ctx.fillStyle = '#A6ADA0';
+    ctx.fillRect(x - 18 * s, y - 11 * s, 18 * s, 8 * s);
+    ctx.fillStyle = '#4EB332';
+    ctx.fillRect(x - 19 * s, y - 14 * s, 15 * s, 6 * s);
+    ctx.fillStyle = '#262D27';
+    drawRoundedRect(ctx, x + 5 * s, y - 5 * s, 18 * s, 16 * s, 5);
+    ctx.fill();
+    ctx.fillStyle = '#8C9487';
+    drawRoundedRect(ctx, x + 7 * s, y - 3 * s, 14 * s, 12 * s, 4);
+    ctx.fill();
+  } else if (kind === 'RUIN_PILLAR') {
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+    ctx.beginPath();
+    ctx.ellipse(x, y + 18 * s, 22 * s, 8 * s, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Base plinth
+    ctx.fillStyle = '#576057';
+    ctx.fillRect(x - 16 * s, y + 4 * s, 32 * s, 14 * s);
+    ctx.strokeStyle = '#20261F';
+    ctx.lineWidth = 2.4;
+    ctx.strokeRect(x - 16 * s, y + 4 * s, 32 * s, 14 * s);
+    // Fluted stone column
+    ctx.fillStyle = '#8F9689';
+    ctx.fillRect(x - 11 * s, y - 26 * s, 22 * s, 32 * s);
+    ctx.strokeRect(x - 11 * s, y - 26 * s, 22 * s, 32 * s);
+    ctx.fillStyle = '#ADB5A8';
+    ctx.fillRect(x - 7 * s, y - 24 * s, 5 * s, 28 * s);
+    // Cracked top capital + moss vine
+    ctx.fillStyle = '#6C756A';
+    ctx.fillRect(x - 14 * s, y - 32 * s, 28 * s, 8 * s);
+    ctx.strokeRect(x - 14 * s, y - 32 * s, 28 * s, 8 * s);
+    ctx.fillStyle = '#4EB332';
+    ctx.fillRect(x - 10 * s, y - 31 * s, 14 * s, 6 * s);
+    ctx.fillRect(x + 2 * s, y - 16 * s, 8 * s, 12 * s);
+  } else if (kind === 'CAMP_TORCH') {
+    const flicker = Math.sin(nowMs * 0.015 + x) * 0.5 + 0.5;
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.24)';
+    ctx.beginPath();
+    ctx.ellipse(x, y + 14 * s, 13 * s, 5 * s, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Warm flickering ground light pool
+    ctx.fillStyle = `rgba(255, 193, 7, ${(0.18 + 0.14 * flicker).toFixed(2)})`;
+    drawCircle(ctx, x, y - 18 * s, (26 + 5 * flicker) * s);
+    ctx.fill();
+    // Timber post & crossarm
+    ctx.fillStyle = '#5D4037';
+    ctx.fillRect(x - 3 * s, y - 26 * s, 6 * s, 40 * s);
+    ctx.strokeStyle = '#2B1D11';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x - 3 * s, y - 26 * s, 6 * s, 40 * s);
+    ctx.fillStyle = '#6D4C41';
+    ctx.fillRect(x - 3 * s, y - 28 * s, 16 * s, 4 * s);
+    // Hanging iron lantern
+    ctx.fillStyle = '#263238';
+    ctx.fillRect(x + 7 * s, y - 25 * s, 9 * s, 12 * s);
+    ctx.fillStyle = flicker > 0.35 ? '#FFEA00' : '#FF9800';
+    ctx.fillRect(x + 9 * s, y - 22 * s, 5 * s, 7 * s);
+  } else if (kind === 'PINE_TREE') {
+    const pineSprite = getPixelPineTreeSprite();
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+    ctx.beginPath();
+    ctx.ellipse(x, y + 18 * s, 32 * s, 12 * s, 0, 0, Math.PI * 2);
+    ctx.fill();
+    if (pineSprite) {
+      const w = Math.round(86 * s);
+      const h = Math.round(92 * s);
+      ctx.drawImage(pineSprite, Math.round(x - w / 2), Math.round(y - h + 24 * s), w, h);
+    }
   } else if (kind === 'PALM_TREE') {
     const treeSprite = getPixelTreeSprite();
     ctx.fillStyle = 'rgba(0, 0, 0, 0.26)';
@@ -439,6 +541,138 @@ function drawJungleDecorItem(ctx, dec, pulse) {
   }
 }
 
+function drawLabUniqueApparatus(ctx, lab, left, top, w, h, cx, accent, pulse, nowMs) {
+  const roofPeakY = top - 12;
+  ctx.save();
+  if (lab.type === 'PERIODIC_TABLE') {
+    // Rotating dual atomic orbital rings above roof peak + glowing periodic plaque
+    const rot = nowMs * 0.0022;
+    ctx.save();
+    ctx.translate(cx, roofPeakY - 2);
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 2;
+    for (const tilt of [0.55, -0.55]) {
+      ctx.save();
+      ctx.rotate(tilt + rot * 0.2);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 22, 8, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.fillStyle = '#E0F7FA';
+    drawCircle(ctx, Math.cos(rot * 2) * 18, Math.sin(rot * 2) * 7, 3.2);
+    ctx.fill();
+    ctx.restore();
+  } else if (lab.type === 'BALANCER') {
+    // Tilting golden analytical balance beam above the roof
+    const tilt = Math.sin(nowMs * 0.0028) * 0.16;
+    ctx.save();
+    ctx.translate(cx, roofPeakY - 4);
+    ctx.strokeStyle = '#FFB300';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(0, 8);
+    ctx.lineTo(0, -4);
+    ctx.stroke();
+    ctx.rotate(tilt);
+    ctx.beginPath();
+    ctx.moveTo(-22, -4);
+    ctx.lineTo(22, -4);
+    ctx.stroke();
+    for (const side of [-20, 20]) {
+      ctx.strokeStyle = '#FFE082';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(side, -4);
+      ctx.lineTo(side - 5, 7);
+      ctx.moveTo(side, -4);
+      ctx.lineTo(side + 5, 7);
+      ctx.stroke();
+      ctx.fillStyle = '#FFB300';
+      ctx.fillRect(side - 7, 7, 14, 4);
+    }
+    ctx.restore();
+  } else if (lab.type === 'REACTIONS_MOLAR') {
+    // Twin bubbling emerald reaction flasks & copper condenser pipe on left wall
+    const bub = (nowMs * 0.025) % 16;
+    ctx.fillStyle = '#263238';
+    drawRoundedRect(ctx, left + 10, top + 20, 20, 28, 6);
+    ctx.fill();
+    ctx.fillStyle = '#00E676';
+    drawCircle(ctx, left + 20, top + 38, 8);
+    ctx.fill();
+    ctx.fillStyle = '#B9F6CA';
+    drawCircle(ctx, left + 19, top + 34 - bub * 0.6, 2.5);
+    ctx.fill();
+    ctx.strokeStyle = '#90A4AE';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(left + 20, top + 20);
+    ctx.lineTo(left + 20, top + 8);
+    ctx.lineTo(left + 38, top + 8);
+    ctx.stroke();
+  } else if (lab.type === 'CHEM_CHALLENGE') {
+    // Twin Tesla spark electrodes crackling across the roof
+    for (const ex of [cx - 26, cx + 26]) {
+      ctx.fillStyle = '#455A64';
+      ctx.fillRect(ex - 4, top + 2, 8, 16);
+      ctx.fillStyle = '#FF7043';
+      drawCircle(ctx, ex, top, 5.5);
+      ctx.fill();
+    }
+    ctx.strokeStyle = pulse > 0.4 ? '#FFEA00' : '#FF5722';
+    ctx.lineWidth = 2.4;
+    const j = Math.sin(nowMs * 0.03) * 5;
+    ctx.beginPath();
+    ctx.moveTo(cx - 22, top);
+    ctx.lineTo(cx - 8, top - 6 + j);
+    ctx.lineTo(cx + 8, top + 4 - j);
+    ctx.lineTo(cx + 22, top);
+    ctx.stroke();
+  } else if (lab.type === 'ELEMENT_VAULT') {
+    // Faceted violet crystal spire above roof crest
+    ctx.save();
+    ctx.translate(cx, roofPeakY - 2);
+    ctx.fillStyle = `rgba(213, 128, 255, ${(0.28 + 0.25 * pulse).toFixed(2)})`;
+    drawCircle(ctx, 0, 0, 16);
+    ctx.fill();
+    ctx.fillStyle = '#D580FF';
+    ctx.beginPath();
+    ctx.moveTo(0, -15);
+    ctx.lineTo(9, 0);
+    ctx.lineTo(0, 10);
+    ctx.lineTo(-9, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#F3E5F5';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    ctx.restore();
+  } else if (lab.type === 'NOMENCLATURE') {
+    // Glowing molecular triad bond crest above roof peak
+    const bob = Math.sin(nowMs * 0.004) * 2.5;
+    ctx.save();
+    ctx.translate(cx, roofPeakY - 3 + bob);
+    ctx.strokeStyle = '#FCE4EC';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(-12, 5);
+    ctx.lineTo(0, -6);
+    ctx.lineTo(12, 5);
+    ctx.stroke();
+    ctx.fillStyle = '#FF4F9A';
+    drawCircle(ctx, 0, -6, 6);
+    ctx.fill();
+    ctx.fillStyle = '#00E5FF';
+    drawCircle(ctx, -12, 5, 4.5);
+    ctx.fill();
+    drawCircle(ctx, 12, 5, 4.5);
+    ctx.fill();
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
 function drawLaboratoryBuilding(ctx, lab, isNear, pulse, nowMs, disabledInCoop = false) {
   const accent = disabledInCoop ? '#72897B' : lab.accentColor;
   const w = lab.width;
@@ -448,12 +682,14 @@ function drawLaboratoryBuilding(ctx, lab, isNear, pulse, nowMs, disabledInCoop =
   const cx = Math.round(lab.x);
   const cy = Math.round(lab.y);
 
-  // 1. Blended sandy dirt & moss courtyard pad (integrates organically into the grassy meadow)
+  // 1. Blended sandy dirt, cobble border & moss courtyard pad
   ctx.save();
-  ctx.fillStyle = '#B8AB6C';
-  ctx.fillRect(left - 24, top - 14, w + 48, h + 38);
+  ctx.fillStyle = '#9D8E55';
+  drawRoundedRect(ctx, left - 28, top - 16, w + 56, h + 44, 14);
+  ctx.fill();
   ctx.fillStyle = '#C9BC7C';
-  ctx.fillRect(left - 18, top - 8, w + 36, h + 26);
+  drawRoundedRect(ctx, left - 21, top - 10, w + 42, h + 32, 10);
+  ctx.fill();
 
   // Meadow moss & wild grass tufts overlapping the pad edges
   const mossOffsets = [
@@ -471,9 +707,9 @@ function drawLaboratoryBuilding(ctx, lab, isNear, pulse, nowMs, disabledInCoop =
   for (let i = 0; i < 3; i++) {
     const sy = top + h + 4 + i * 10;
     ctx.fillStyle = '#798174';
-    ctx.fillRect(cx - 18 + (i % 2) * 3, sy, 32, 7);
+    ctx.fillRect(cx - 19 + (i % 2) * 2, sy, 38, 7);
     ctx.fillStyle = '#9EA79A';
-    ctx.fillRect(cx - 16 + (i % 2) * 3, sy + 1, 28, 4);
+    ctx.fillRect(cx - 17 + (i % 2) * 2, sy + 1, 34, 4);
   }
 
   // Subtle dashed interaction ring (disabled in Co-op, brightens when player approaches in Solo)
@@ -493,7 +729,7 @@ function drawLaboratoryBuilding(ctx, lab, isNear, pulse, nowMs, disabledInCoop =
   ctx.restore();
 
   // 2. Ground drop shadow under building
-  ctx.fillStyle = 'rgba(18, 28, 16, 0.40)';
+  ctx.fillStyle = 'rgba(18, 28, 16, 0.42)';
   ctx.fillRect(left + 4, top + 10, w, h);
 
   // 3. Stone-brick & timber walls (lower half of outpost)
@@ -501,7 +737,6 @@ function drawLaboratoryBuilding(ctx, lab, isNear, pulse, nowMs, disabledInCoop =
   const wallH = Math.round(h * 0.56);
   ctx.fillStyle = '#6E7668';
   ctx.fillRect(left, wallTop, w, wallH);
-  // Individual pixel stone-brick pattern
   ctx.fillStyle = '#899284';
   for (let row = 0; row < 3; row++) {
     const ry = wallTop + 4 + row * 18;
@@ -510,15 +745,23 @@ function drawLaboratoryBuilding(ctx, lab, isNear, pulse, nowMs, disabledInCoop =
       ctx.fillRect(bx, ry, 20, 12);
     }
   }
-  // Timber corner & mid-beam posts
   ctx.fillStyle = '#7A4B2A';
   ctx.fillRect(left, wallTop, 9, wallH);
   ctx.fillRect(left + w - 9, wallTop, 9, wallH);
   ctx.fillRect(left + 6, wallTop, w - 12, 6);
-  // Crisp pixel outline around walls
   ctx.strokeStyle = '#20261F';
   ctx.lineWidth = 3;
   ctx.strokeRect(left, wallTop, w, wallH);
+
+  // Side steel/brass lab storage cylinder & pipe on left exterior
+  ctx.fillStyle = '#37474F';
+  drawRoundedRect(ctx, left - 18, wallTop + 10, 14, 34, 5);
+  ctx.fill();
+  ctx.strokeStyle = '#1B2226';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.fillStyle = accent;
+  ctx.fillRect(left - 15, wallTop + 18, 8, 16);
 
   // 4. Timber porch & warm doorway + illuminated windows
   ctx.fillStyle = '#261911';
@@ -526,12 +769,10 @@ function drawLaboratoryBuilding(ctx, lab, isNear, pulse, nowMs, disabledInCoop =
   ctx.strokeStyle = '#8C5B38';
   ctx.lineWidth = 3;
   ctx.strokeRect(cx - 17, top + h - 34, 34, 34);
-  // Glowing chemical lab interior visible through doorway & arched windows
   ctx.save();
   ctx.fillStyle = accent;
   ctx.globalAlpha = 0.35 + 0.25 * pulse;
   ctx.fillRect(cx - 12, top + h - 29, 24, 28);
-  // Side windows with warm amber/chemical glass
   for (const wx of [left + 20, left + w - 40]) {
     ctx.globalAlpha = 1;
     ctx.fillStyle = '#241B14';
@@ -545,16 +786,28 @@ function drawLaboratoryBuilding(ctx, lab, isNear, pulse, nowMs, disabledInCoop =
   }
   ctx.restore();
 
-  // Warm swinging porch lantern left of the door
-  const lanternX = cx - 27;
-  const lanternY = top + h - 22;
+  // Twin porch flower planters & lanterns flanking entrance
+  for (const side of [-1, 1]) {
+    const px = cx + side * 26;
+    ctx.fillStyle = '#7A4B2A';
+    ctx.fillRect(px - 6, top + h - 6, 12, 9);
+    ctx.fillStyle = '#4EB332';
+    drawCircle(ctx, px, top + h - 8, 6);
+    ctx.fill();
+    ctx.fillStyle = accent;
+    drawCircle(ctx, px, top + h - 10, 2.5);
+    ctx.fill();
+  }
+
+  const lanternX = cx - 28;
+  const lanternY = top + h - 24;
   ctx.fillStyle = 'rgba(255, 193, 7, 0.28)';
   drawCircle(ctx, lanternX, lanternY, 13 + pulse * 3);
   ctx.fill();
   ctx.fillStyle = '#FFB300';
   ctx.fillRect(lanternX - 3, lanternY - 4, 6, 7);
 
-  // 5. Pitched field-shingle gable roof (warm wood + slate green + accent awning strip)
+  // 5. Pitched field-shingle gable roof
   const roofH = Math.round(h * 0.56);
   ctx.fillStyle = '#4B5B4A';
   ctx.beginPath();
@@ -564,7 +817,6 @@ function drawLaboratoryBuilding(ctx, lab, isNear, pulse, nowMs, disabledInCoop =
   ctx.closePath();
   ctx.fill();
 
-  // Lighter left-sunlit roof facet for 16-bit depth
   ctx.fillStyle = '#5F715D';
   ctx.beginPath();
   ctx.moveTo(left - 8, wallTop + 5);
@@ -573,7 +825,6 @@ function drawLaboratoryBuilding(ctx, lab, isNear, pulse, nowMs, disabledInCoop =
   ctx.closePath();
   ctx.fill();
 
-  // Horizontal shingle ribs & wooden eaves beam
   ctx.strokeStyle = '#2B352A';
   ctx.lineWidth = 2.5;
   ctx.beginPath();
@@ -583,14 +834,13 @@ function drawLaboratoryBuilding(ctx, lab, isNear, pulse, nowMs, disabledInCoop =
   ctx.closePath();
   ctx.stroke();
 
-  // Lab-colored awning trim along the roof eaves
   ctx.fillStyle = accent;
   ctx.fillRect(left - 4, wallTop - 2, w + 8, 6);
   ctx.fillStyle = '#7A4B2A';
   ctx.fillRect(left - 6, wallTop + 4, w + 12, 4);
 
-  // 6. Alchemical Skylight Dome & Lab Emblem on Roof Center
-  const domeY = top + Math.round(roofH * 0.42);
+  // 6. Alchemical Skylight Dome & Lab Emblem + Unique Exterior Apparatus
+  const domeY = top + Math.round(roofH * 0.44);
   ctx.save();
   ctx.globalAlpha = 0.28 + 0.34 * pulse;
   ctx.fillStyle = accent;
@@ -616,8 +866,11 @@ function drawLaboratoryBuilding(ctx, lab, isNear, pulse, nowMs, disabledInCoop =
   ctx.textBaseline = 'middle';
   ctx.fillText(lab.icon || '⚗', cx, domeY + 1);
 
-  // 7. Side camp barrels & supply crate (ties right into meadow camp aesthetic)
-  // Crate on right
+  if (!disabledInCoop) {
+    drawLabUniqueApparatus(ctx, lab, left, top, w, h, cx, accent, pulse, nowMs);
+  }
+
+  // 7. Side camp crates & barrels
   ctx.fillStyle = '#9C6D3E';
   ctx.fillRect(left + w + 5, top + h - 22, 16, 16);
   ctx.strokeStyle = '#2B1D11';
@@ -627,7 +880,6 @@ function drawLaboratoryBuilding(ctx, lab, isNear, pulse, nowMs, disabledInCoop =
   ctx.moveTo(left + w + 5, top + h - 22);
   ctx.lineTo(left + w + 21, top + h - 6);
   ctx.stroke();
-  // Barrels on left
   ctx.fillStyle = '#8B5A2B';
   drawCircle(ctx, left - 11, top + h - 14, 7);
   ctx.fill();
@@ -637,7 +889,7 @@ function drawLaboratoryBuilding(ctx, lab, isNear, pulse, nowMs, disabledInCoop =
   ctx.fill();
   ctx.stroke();
 
-  // 8. Fluttering Field Flag on roof peak
+  // 8. Fluttering Field Flag on roof side
   const wave = Math.sin(nowMs * 0.008) * 3;
   const poleX = left + w - 18;
   const poleY = top + 10;
@@ -661,7 +913,7 @@ function drawLaboratoryBuilding(ctx, lab, isNear, pulse, nowMs, disabledInCoop =
   const tagW = metrics.width + 22;
   const tagH = 24;
   const tagLeft = cx - tagW / 2;
-  const tagTop = top - tagH - 18;
+  const tagTop = top - tagH - 22;
 
   ctx.fillStyle = '#4A311E';
   drawRoundedRect(ctx, tagLeft, tagTop, tagW, tagH, 6);
@@ -764,35 +1016,386 @@ function drawPickup(ctx, pickup, pulse) {
   const bob = Math.sin(pickup.ageMs * 0.006) * 4;
   const cx = pickup.x;
   const cy = pickup.y + bob;
+  const spin = pickup.ageMs * 0.004;
 
+  ctx.save();
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
 
+  // Crisp ground shadow beneath floating pickup
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
+  ctx.beginPath();
+  ctx.ellipse(cx, pickup.y + 16, 14 - bob * 0.4, 5, 0, 0, Math.PI * 2);
+  ctx.fill();
+
   if (pickup.kind === 'MEDKIT') {
-    ctx.fillStyle = 'rgba(255, 61, 87, 0.25)';
-    drawCircle(ctx, cx, cy, 20);
+    ctx.fillStyle = `rgba(255, 61, 87, ${(0.22 + 0.16 * pulse).toFixed(2)})`;
+    drawCircle(ctx, cx, cy, 22);
     ctx.fill();
-    ctx.fillStyle = '#FFFFFF';
-    drawRoundedRect(ctx, cx - 14, cy - 12, 28, 24, 6);
+
+    // Carrying handle on top of medical case
+    ctx.strokeStyle = '#37474F';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(cx - 5, cy - 12);
+    ctx.lineTo(cx - 5, cy - 16);
+    ctx.lineTo(cx + 5, cy - 16);
+    ctx.lineTo(cx + 5, cy - 12);
+    ctx.stroke();
+
+    // White tactical enamel case + metallic latches
+    ctx.fillStyle = '#F5F7FA';
+    drawRoundedRect(ctx, cx - 15, cy - 12, 30, 23, 6);
     ctx.fill();
-    ctx.fillStyle = '#FF3D57';
-    ctx.fillRect(cx - 3, cy - 8, 6, 16);
-    ctx.fillRect(cx - 8, cy - 3, 16, 6);
+    ctx.strokeStyle = '#263238';
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
+
+    ctx.fillStyle = '#78909C';
+    ctx.fillRect(cx - 15, cy - 7, 3, 6);
+    ctx.fillRect(cx + 12, cy - 7, 3, 6);
+
+    // Bold crimson cross
+    ctx.fillStyle = '#E53935';
+    ctx.fillRect(cx - 3, cy - 8, 6, 15);
+    ctx.fillRect(cx - 7.5, cy - 3.5, 15, 6);
+    ctx.fillStyle = '#FF8A80';
+    ctx.fillRect(cx - 1.5, cy - 6.5, 2, 4);
   } else if (pickup.kind === 'ELEMENT_CAPSULE') {
-    ctx.fillStyle = `rgba(0, 229, 255, ${(0.28 + 0.22 * pulse).toFixed(2)})`;
-    drawCircle(ctx, cx, cy, 24);
+    // Glowing atomic containment pod + orbiting electron spark
+    ctx.fillStyle = `rgba(0, 229, 255, ${(0.26 + 0.22 * pulse).toFixed(2)})`;
+    drawCircle(ctx, cx, cy, 25);
     ctx.fill();
-    ctx.fillStyle = '#0C2229';
-    drawCircle(ctx, cx, cy, 16);
+
+    // Rotating dashed orbital containment ring
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(spin * 0.65);
+    ctx.strokeStyle = 'rgba(0, 230, 118, 0.78)';
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([6, 6]);
+    drawCircle(ctx, 0, 0, 21);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+
+    // Titanium end-caps (top & bottom of containment capsule)
+    ctx.fillStyle = '#37474F';
+    drawRoundedRect(ctx, cx - 11, cy - 19, 22, 7, 3);
+    ctx.fill();
+    drawRoundedRect(ctx, cx - 11, cy + 12, 22, 7, 3);
+    ctx.fill();
+    ctx.strokeStyle = '#11161C';
+    ctx.lineWidth = 1.8;
+    ctx.strokeRect(cx - 11, cy - 19, 22, 6);
+    ctx.strokeRect(cx - 11, cy + 13, 22, 6);
+
+    // Glowing glass isotope cylinder
+    ctx.fillStyle = '#082530';
+    drawRoundedRect(ctx, cx - 15, cy - 14, 30, 28, 9);
     ctx.fill();
     ctx.strokeStyle = '#00E5FF';
-    ctx.lineWidth = 2.6;
-    drawCircle(ctx, cx, cy, 16);
+    ctx.lineWidth = 2.4;
     ctx.stroke();
-    ctx.fillStyle = '#00E5FF';
-    ctx.font = 'bold 11.5px ui-monospace, SFMono-Regular, Menlo, monospace';
+
+    // Inner glass specular glare
+    ctx.fillStyle = 'rgba(178, 255, 255, 0.35)';
+    drawRoundedRect(ctx, cx - 11, cy - 11, 5, 14, 2);
+    ctx.fill();
+
+    // Element chemical symbol
+    ctx.fillStyle = '#E0FFFF';
+    ctx.font = '900 12.5px ui-monospace, SFMono-Regular, Menlo, monospace';
     ctx.fillText(pickup.elementSymbol || 'Fe', cx, cy + 1);
+
+    // Orbiting electron spark
+    const ex = cx + Math.cos(spin * 1.9) * 21;
+    const ey = cy + Math.sin(spin * 1.9) * 21;
+    ctx.fillStyle = '#00E676';
+    drawCircle(ctx, ex, ey, 3.8);
+    ctx.fill();
+    ctx.fillStyle = '#FFFFFF';
+    drawCircle(ctx, ex, ey, 1.5);
+    ctx.fill();
   }
+  ctx.restore();
+}
+
+function getHeroArmAndWeaponStyle(heroId, styleTheme) {
+  switch (heroId) {
+    case 'DALTON':
+      return { sleeve: '#E5EBF0', cuff: '#00ACC1', hand: '#D89A6C', accent: '#00E5FF', muzzleDist: 36 };
+    case 'SCHRODINGER':
+      return { sleeve: '#E5EBF0', cuff: '#AB47BC', hand: '#D89A6C', accent: '#FF78C4', muzzleDist: 35 };
+    case 'BOHR':
+      return { sleeve: '#E5EBF0', cuff: '#FFB300', hand: '#D89A6C', accent: '#FFB300', muzzleDist: 37 };
+    case 'ALFRED_NOBEL':
+      return { sleeve: '#E5EBF0', cuff: '#D32F2F', hand: '#D89A6C', accent: '#FF7043', muzzleDist: 36 };
+    case 'PROFE_FER':
+      return { sleeve: '#D6E1EC', cuff: '#2A898C', hand: '#E6B79D', accent: '#FF4F9A', muzzleDist: 37 };
+    case 'COMMANDO':
+    default:
+      return {
+        sleeve: '#6E754E',
+        cuff: '#4B3629',
+        hand: '#E8B088',
+        accent: styleTheme?.trim || '#00E676',
+        muzzleDist: 36,
+      };
+  }
+}
+
+function drawArticulatedWeaponAndArms(ctx, px, py, player, heroAccent, styleTheme, pulse) {
+  const heroId = player.hero || 'COMMANDO';
+  const dir = player.facingRight ? 1 : -1;
+  const aim = player.aimAngleRad || 0;
+  const flipY = Math.cos(aim) < 0 ? -1 : 1;
+  const gear = getHeroArmAndWeaponStyle(heroId, styleTheme);
+  const recoil = player.muzzleFlashMs > 0 ? -2.8 : 0;
+
+  // Anchor shoulder right on the hero's upper torso side
+  const shoulderX = px + dir * 2;
+  const shoulderY = py - 2;
+
+  ctx.save();
+  ctx.translate(shoulderX, shoulderY);
+  ctx.rotate(aim);
+  ctx.scale(1, flipY);
+  ctx.translate(recoil, 0);
+
+  // 1. REAR SUPPORT ARM (reaches forward from chest/back shoulder to support handguard)
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = '#171922';
+  ctx.lineWidth = 7.2;
+  ctx.beginPath();
+  ctx.moveTo(3, -3);
+  ctx.lineTo(12, 5);
+  ctx.lineTo(20, 2);
+  ctx.stroke();
+
+  ctx.strokeStyle = gear.sleeve;
+  ctx.lineWidth = 4.6;
+  ctx.beginPath();
+  ctx.moveTo(3, -3);
+  ctx.lineTo(12, 5);
+  ctx.lineTo(18, 2.5);
+  ctx.stroke();
+
+  // Support hand gripping under the weapon barrel/foregrip
+  ctx.fillStyle = gear.hand;
+  drawCircle(ctx, 20.5, 2, 3.6);
+  ctx.fill();
+  ctx.strokeStyle = '#171922';
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+
+  // 2. DISTINCT UNIQUE WEAPON PER HERO
+  if (heroId === 'DALTON') {
+    // Atomic Accelerator Rifle: glowing cyan reactor core + twin copper/cyan accelerator coils
+    ctx.fillStyle = '#263238';
+    drawRoundedRect(ctx, 2, -4.5, 18, 9, 2.5);
+    ctx.fill();
+    ctx.strokeStyle = '#11161C';
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+    // Angled grip
+    ctx.fillStyle = '#37474F';
+    ctx.fillRect(7, 4, 5, 8);
+    // Barrel & magnetic containment coils
+    ctx.fillStyle = '#B0BEC5';
+    ctx.fillRect(18, -2.8, 17, 5.6);
+    ctx.strokeRect(18, -2.8, 17, 5.6);
+    // Glowing atomic plasma bulb
+    ctx.fillStyle = '#00E5FF';
+    drawCircle(ctx, 13, -3.5, 4.4);
+    ctx.fill();
+    ctx.fillStyle = '#E0FFFF';
+    drawCircle(ctx, 13, -4, 1.8);
+    ctx.fill();
+    // Twin cyan coil rings around barrel
+    ctx.fillStyle = '#00ACC1';
+    ctx.fillRect(22, -4.8, 3, 9.6);
+    ctx.fillRect(28, -4.8, 3, 9.6);
+    ctx.fillStyle = '#00E5FF';
+    ctx.fillRect(34, -3.5, 3, 7);
+  } else if (heroId === 'SCHRODINGER') {
+    // Quantum Feline Emitter: plum/violet frame + glowing pink quantum orb + cat-ear sights
+    ctx.fillStyle = '#2A1638';
+    drawRoundedRect(ctx, 2, -5, 19, 9.5, 3);
+    ctx.fill();
+    ctx.strokeStyle = '#14091D';
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+    ctx.fillStyle = '#4A235A';
+    ctx.fillRect(7, 4, 5, 8);
+    // Cat-ear holographic sight fins
+    ctx.fillStyle = '#FF78C4';
+    ctx.beginPath();
+    ctx.moveTo(8, -5);
+    ctx.lineTo(10, -10.5);
+    ctx.lineTo(12.5, -5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(13, -5);
+    ctx.lineTo(15.5, -10.5);
+    ctx.lineTo(17.5, -5);
+    ctx.closePath();
+    ctx.fill();
+    // Open quantum orb chamber & flared resonance barrel
+    ctx.fillStyle = '#7E57C2';
+    ctx.fillRect(21, -2.8, 13, 5.6);
+    ctx.fillStyle = '#FF78C4';
+    drawCircle(ctx, 21, 0, 4.8);
+    ctx.fill();
+    ctx.fillStyle = '#FCE4EC';
+    drawCircle(ctx, 21, -1, 2);
+    ctx.fill();
+    ctx.fillStyle = '#FF78C4';
+    ctx.fillRect(33, -4.2, 3.5, 8.4);
+  } else if (heroId === 'BOHR') {
+    // Planetary Solar Staff-Rifle: walnut stock, brass receiver, twin golden orbital gyro rings
+    ctx.fillStyle = '#5D4037';
+    drawRoundedRect(ctx, -2, -2.5, 15, 6.5, 2.5);
+    ctx.fill();
+    ctx.fillStyle = '#4E342E';
+    ctx.fillRect(7, 3.5, 5, 8);
+    ctx.fillStyle = '#D4A017';
+    drawRoundedRect(ctx, 11, -4, 15, 7.5, 2);
+    ctx.fill();
+    ctx.strokeStyle = '#261808';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    // Long brass emitter shaft
+    ctx.fillStyle = '#FFE082';
+    ctx.fillRect(25, -2, 12, 4);
+    // Concentric golden planetary gyro ring at tip
+    ctx.strokeStyle = '#FFB300';
+    ctx.lineWidth = 2.2;
+    drawCircle(ctx, 31, 0, 6.8);
+    ctx.stroke();
+    ctx.fillStyle = '#FFEA00';
+    drawCircle(ctx, 31, 0, 3);
+    ctx.fill();
+  } else if (heroId === 'ALFRED_NOBEL') {
+    // Heavy Dynamite Drum Launcher: dark iron frame, revolving red dynamite drum, flared brass muzzle
+    ctx.fillStyle = '#37474F';
+    drawRoundedRect(ctx, 0, -4, 16, 8, 2);
+    ctx.fill();
+    ctx.fillStyle = '#5D4037';
+    ctx.fillRect(6, 4, 5.5, 8.5);
+    // Oversized revolving drum loaded with red dynamite stick
+    ctx.fillStyle = '#263238';
+    drawCircle(ctx, 17, -1, 7.5);
+    ctx.fill();
+    ctx.strokeStyle = '#11161C';
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+    ctx.fillStyle = '#D32F2F';
+    ctx.fillRect(13, -4.5, 9, 3.5);
+    ctx.fillRect(13, 0.5, 9, 3.5);
+    // Wide flared mortar barrel + brass band
+    ctx.fillStyle = '#546E7A';
+    ctx.fillRect(23, -4, 12, 8);
+    ctx.strokeRect(23, -4, 12, 8);
+    ctx.fillStyle = '#FFB300';
+    ctx.fillRect(32, -5.2, 4, 10.4);
+  } else if (heroId === 'PROFE_FER') {
+    // Bio-Heart Starlight Carbine: pearl-white & teal clinical railgun + glowing pink heart crystal core
+    ctx.fillStyle = '#DCE5EE';
+    drawRoundedRect(ctx, 1, -4.5, 22, 8.5, 3);
+    ctx.fill();
+    ctx.strokeStyle = '#171922';
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+    ctx.fillStyle = '#2A898C';
+    ctx.fillRect(7, 4, 5, 8);
+    ctx.fillRect(11, -4.5, 11, 3);
+    // Heart crystal energy core
+    ctx.fillStyle = '#FF4F9A';
+    drawHeartShape(ctx, 16, -0.5, 4.2);
+    ctx.fill();
+    // Precision split rail barrel
+    ctx.fillStyle = '#2A898C';
+    ctx.fillRect(23, -3.5, 13, 2.5);
+    ctx.fillRect(23, 1, 13, 2.5);
+    ctx.fillStyle = '#FF80AB';
+    ctx.fillRect(24, -1, 11, 2);
+  } else {
+    // COMMANDO: Tactical Chemical Carbine (scales thicker with heavy caliber / multi-barrel)
+    const heavy = (player.bulletSizeMultiplier || 1) > 1.05;
+    const barrelH = heavy ? 6.5 : 5;
+    // Buttstock & grip & curved ammo mag
+    ctx.fillStyle = '#2D3D52';
+    drawRoundedRect(ctx, -3, -3, 10, 7.5, 2);
+    ctx.fill();
+    ctx.fillStyle = '#3E2723';
+    ctx.fillRect(7, 3.5, 5, 8.5);
+    ctx.fillStyle = '#37474F';
+    ctx.fillRect(15, 4, 4.5, 9);
+    // Olive-gunmetal upper receiver
+    ctx.fillStyle = '#455A64';
+    drawRoundedRect(ctx, 5, -5, 18, 9, 2.5);
+    ctx.fill();
+    ctx.strokeStyle = '#11161C';
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+    // Glowing chemical reagent tube mounted on top rail
+    ctx.fillStyle = gear.accent;
+    drawRoundedRect(ctx, 10, -7.2, 11, 3.2, 1.5);
+    ctx.fill();
+    // Ventilated barrel & muzzle brake
+    ctx.fillStyle = '#90A4AE';
+    ctx.fillRect(23, -barrelH / 2, 12, barrelH);
+    ctx.strokeRect(23, -barrelH / 2, 12, barrelH);
+    ctx.fillStyle = '#263238';
+    ctx.fillRect(32, -barrelH / 2 - 1, 4.5, barrelH + 2);
+  }
+
+  // 3. FRONT TRIGGER ARM & HAND (overlaps receiver rear cleanly onto the pistol grip)
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = '#171922';
+  ctx.lineWidth = 7.4;
+  ctx.beginPath();
+  ctx.moveTo(-2, 2);
+  ctx.lineTo(3.5, 7);
+  ctx.lineTo(9, 4.5);
+  ctx.stroke();
+
+  ctx.strokeStyle = gear.sleeve;
+  ctx.lineWidth = 4.8;
+  ctx.beginPath();
+  ctx.moveTo(-2, 2);
+  ctx.lineTo(3.5, 7);
+  ctx.lineTo(8, 5);
+  ctx.stroke();
+
+  // Cuff accent
+  ctx.fillStyle = gear.cuff;
+  drawCircle(ctx, 7.5, 5.2, 2.6);
+  ctx.fill();
+
+  // Trigger hand gripping handle
+  ctx.fillStyle = gear.hand;
+  drawCircle(ctx, 9.5, 4.5, 3.8);
+  ctx.fill();
+  ctx.strokeStyle = '#171922';
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+
+  // 4. MUZZLE FLASH aligned right at the barrel tip
+  if (player.muzzleFlashMs > 0) {
+    const mx = gear.muzzleDist + 4;
+    ctx.fillStyle = heroId === 'COMMANDO' ? '#FFF59D' : heroAccent;
+    ctx.globalAlpha = 0.85;
+    drawCircle(ctx, mx, 0, 9.5);
+    ctx.fill();
+    ctx.fillStyle = '#FFFFFF';
+    drawCircle(ctx, mx - 2, 0, 4.5);
+    ctx.fill();
+  }
+
+  ctx.restore();
 }
 
 function drawPlayerHero(ctx, player, pulse, styleTheme, isDowned = false) {
@@ -801,10 +1404,9 @@ function drawPlayerHero(ctx, player, pulse, styleTheme, isDowned = false) {
   ctx.save();
   if (isDowned) ctx.globalAlpha = 0.45;
 
-  const legOffset = Math.hypot(player.vx, player.vy) > 10 ? Math.sin(player.walkAnimPhase) * 6 : 0;
   const px = player.x;
   const py = player.y;
-  const tailDir = player.facingRight ? -1 : 1;
+  const dir = player.facingRight ? 1 : -1;
   const heroDef = PLAYABLE_HEROES[player.hero] || PLAYABLE_HEROES.COMMANDO;
   const heroAccent = player.hero === 'COMMANDO' ? styleTheme.trim : heroDef.accentColor;
 
@@ -830,13 +1432,80 @@ function drawPlayerHero(ctx, player, pulse, styleTheme, isDowned = false) {
     ctx.stroke();
   }
 
-  if (player.hero === 'COMMANDO') {
-    const isMoving = Math.hypot(player.vx, player.vy) > 10;
-    const frameIdx = isMoving ? Math.floor(player.walkAnimPhase * 0.55) % 2 : 0;
-    const sprite = getHeroSurvivorSprite(frameIdx, styleTheme);
-    const dir = player.facingRight ? 1 : -1;
+  // Hero-specific passive visual auras behind/around body
+  if (player.hero === 'DALTON') {
+    if (player.heroShieldActive && player.heroShieldHp > 0) {
+      const sRatio = clamp(player.heroShieldHp / Math.max(1, player.heroShieldMaxHp), 0.2, 1);
+      ctx.fillStyle = `rgba(0, 229, 255, ${(0.18 + 0.14 * pulse) * sRatio})`;
+      drawCircle(ctx, px, py, 46);
+      ctx.fill();
+      ctx.strokeStyle = '#00E5FF';
+      ctx.lineWidth = 3.2;
+      drawCircle(ctx, px, py, 46);
+      ctx.stroke();
+    } else if (player.heroShieldRechargeMs > 0) {
+      ctx.save();
+      ctx.setLineDash([6, 6]);
+      ctx.strokeStyle = 'rgba(255, 179, 0, 0.5)';
+      ctx.lineWidth = 2;
+      drawCircle(ctx, px, py, 44);
+      ctx.stroke();
+      ctx.restore();
+    }
+  } else if (player.hero === 'SCHRODINGER') {
+    ctx.strokeStyle = `rgba(255, 120, 196, ${(0.28 + 0.16 * pulse).toFixed(2)})`;
+    ctx.lineWidth = 2.2;
+    drawCircle(ctx, px, py, 36);
+    ctx.stroke();
+  } else if (player.hero === 'BOHR') {
+    ctx.strokeStyle = 'rgba(255, 179, 0, 0.35)';
+    ctx.lineWidth = 1.8;
+    drawCircle(ctx, px, py, 74);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255, 112, 67, 0.35)';
+    drawCircle(ctx, px, py, 108);
+    ctx.stroke();
 
-    // Iconic red fire-axe holstered at his off-hand side (matches character reference)
+    const eCount = clamp(player.bohrElectronCount || 4, 4, 7);
+    const o = player.heroOrbitAngle;
+    for (let i = 0; i < eCount; i++) {
+      const inner = i < 3;
+      const orbitR = inner ? 74 : 108;
+      const phase = inner
+        ? o + (i * Math.PI * 2) / Math.min(3, eCount)
+        : o * 1.4 + ((i - 3) * Math.PI * 2) / Math.max(1, eCount - 3);
+      const ex = px + Math.cos(phase) * orbitR;
+      const ey = py + Math.sin(phase) * orbitR;
+      ctx.fillStyle = 'rgba(255, 179, 0, 0.42)';
+      drawCircle(ctx, ex, ey, 13);
+      ctx.fill();
+      ctx.fillStyle = '#FFEA00';
+      drawCircle(ctx, ex, ey, 7.5);
+      ctx.fill();
+      ctx.fillStyle = '#FFFFFF';
+      drawCircle(ctx, ex, ey, 3.2);
+      ctx.fill();
+    }
+  } else if (player.hero === 'PROFE_FER') {
+    ctx.strokeStyle = `rgba(255, 79, 154, ${(0.3 + 0.18 * pulse).toFixed(2)})`;
+    ctx.lineWidth = 2.4;
+    drawCircle(ctx, px, py, 36);
+    ctx.stroke();
+    ctx.fillStyle = '#FF4F9A';
+    drawHeartShape(ctx, px, py - 35, 5.2);
+    ctx.fill();
+  } else if (player.hero === 'ALFRED_NOBEL') {
+    ctx.strokeStyle = `rgba(255, 112, 67, ${(0.28 + 0.16 * pulse).toFixed(2)})`;
+    ctx.lineWidth = 2.2;
+    drawCircle(ctx, px, py, 36);
+    ctx.stroke();
+  }
+
+  const isMoving = Math.hypot(player.vx, player.vy) > 10;
+  const frameIdx = isMoving ? Math.floor(player.walkAnimPhase * 0.55) % 2 : 0;
+
+  if (player.hero === 'COMMANDO') {
+    // Iconic red fire-axe holstered at his back hip
     ctx.save();
     ctx.translate(px - dir * 13, py + 4);
     ctx.rotate(dir * -0.55);
@@ -847,132 +1516,26 @@ function drawPlayerHero(ctx, player, pulse, styleTheme, isDowned = false) {
     ctx.fillStyle = '#ECEFF1';
     ctx.fillRect(-9, 5, 3, 7);
     ctx.restore();
-
-    if (sprite) {
-      ctx.save();
-      ctx.translate(px, py - 2);
-      ctx.scale(dir, 1);
-      ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(sprite, -27, -30, 54, 54);
-      ctx.restore();
-    } else {
-      ctx.fillStyle = '#6E754E';
-      drawRoundedRect(ctx, px - 14, py - 9, 28, 22, 6);
-      ctx.fill();
-    }
-  } else {
-    const isMoving = Math.hypot(player.vx, player.vy) > 10;
-    const frameIdx = isMoving ? Math.floor(player.walkAnimPhase * 0.55) % 2 : 0;
-    const dir = player.facingRight ? 1 : -1;
-
-    if (player.hero === 'DALTON') {
-      if (player.heroShieldActive && player.heroShieldHp > 0) {
-        const sRatio = clamp(player.heroShieldHp / Math.max(1, player.heroShieldMaxHp), 0.2, 1);
-        ctx.fillStyle = `rgba(0, 229, 255, ${(0.18 + 0.14 * pulse) * sRatio})`;
-        drawCircle(ctx, px, py, 46);
-        ctx.fill();
-        ctx.strokeStyle = '#00E5FF';
-        ctx.lineWidth = 3.2;
-        drawCircle(ctx, px, py, 46);
-        ctx.stroke();
-      } else if (player.heroShieldRechargeMs > 0) {
-        ctx.save();
-        ctx.setLineDash([6, 6]);
-        ctx.strokeStyle = 'rgba(255, 179, 0, 0.5)';
-        ctx.lineWidth = 2;
-        drawCircle(ctx, px, py, 44);
-        ctx.stroke();
-        ctx.restore();
-      }
-    } else if (player.hero === 'SCHRODINGER') {
-      ctx.strokeStyle = `rgba(255, 120, 196, ${(0.28 + 0.16 * pulse).toFixed(2)})`;
-      ctx.lineWidth = 2.2;
-      drawCircle(ctx, px, py, 36);
-      ctx.stroke();
-    } else if (player.hero === 'BOHR') {
-      ctx.strokeStyle = 'rgba(255, 179, 0, 0.35)';
-      ctx.lineWidth = 1.8;
-      drawCircle(ctx, px, py, 74);
-      ctx.stroke();
-      ctx.strokeStyle = 'rgba(255, 112, 67, 0.35)';
-      drawCircle(ctx, px, py, 108);
-      ctx.stroke();
-
-      const eCount = clamp(player.bohrElectronCount || 4, 4, 7);
-      const o = player.heroOrbitAngle;
-      for (let i = 0; i < eCount; i++) {
-        const inner = i < 3;
-        const orbitR = inner ? 74 : 108;
-        const phase = inner
-          ? o + (i * Math.PI * 2) / Math.min(3, eCount)
-          : o * 1.4 + ((i - 3) * Math.PI * 2) / Math.max(1, eCount - 3);
-        const ex = px + Math.cos(phase) * orbitR;
-        const ey = py + Math.sin(phase) * orbitR;
-        ctx.fillStyle = 'rgba(255, 179, 0, 0.42)';
-        drawCircle(ctx, ex, ey, 13);
-        ctx.fill();
-        ctx.fillStyle = '#FFEA00';
-        drawCircle(ctx, ex, ey, 7.5);
-        ctx.fill();
-        ctx.fillStyle = '#FFFFFF';
-        drawCircle(ctx, ex, ey, 3.2);
-        ctx.fill();
-      }
-    } else if (player.hero === 'PROFE_FER') {
-      ctx.strokeStyle = `rgba(255, 79, 154, ${(0.3 + 0.18 * pulse).toFixed(2)})`;
-      ctx.lineWidth = 2.4;
-      drawCircle(ctx, px, py, 36);
-      ctx.stroke();
-      ctx.fillStyle = '#FF4F9A';
-      drawHeartShape(ctx, px, py - 35, 5.2);
-      ctx.fill();
-    } else if (player.hero === 'ALFRED_NOBEL') {
-      ctx.strokeStyle = `rgba(255, 112, 67, ${(0.28 + 0.16 * pulse).toFixed(2)})`;
-      ctx.lineWidth = 2.2;
-      drawCircle(ctx, px, py, 36);
-      ctx.stroke();
-    }
-
-    const bossSprite = getBossPixelSprite(player.hero, frameIdx, false);
-    if (bossSprite) {
-      const spriteW = player.hero === 'PROFE_FER' ? 52 : 54;
-      const spriteH = player.hero === 'PROFE_FER' ? 60 : 58;
-      ctx.save();
-      ctx.translate(px, py - 4);
-      ctx.scale(dir, 1);
-      ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(bossSprite, -spriteW / 2, -spriteH / 2, spriteW, spriteH);
-      ctx.restore();
-    } else {
-      ctx.fillStyle = heroAccent;
-      drawRoundedRect(ctx, px - 14, py - 9, 28, 22, 6);
-      ctx.fill();
-    }
   }
 
-  // Weapon Barrel
-  const gx = px + Math.cos(player.aimAngleRad) * 28;
-  const gy = py + Math.sin(player.aimAngleRad) * 28;
-  const barrelColor = player.hero === 'COMMANDO' ? styleTheme.trim : heroAccent;
-  ctx.strokeStyle = '#CFD8DC';
-  ctx.lineWidth = 7.5;
-  ctx.beginPath();
-  ctx.moveTo(px, py);
-  ctx.lineTo(gx, gy);
-  ctx.stroke();
-
-  ctx.strokeStyle = barrelColor;
-  ctx.lineWidth = 4;
-  ctx.beginPath();
-  ctx.moveTo(px + Math.cos(player.aimAngleRad) * 14, py + Math.sin(player.aimAngleRad) * 14);
-  ctx.lineTo(gx, gy);
-  ctx.stroke();
-
-  if (player.muzzleFlashMs > 0) {
-    ctx.fillStyle = player.hero === 'COMMANDO' ? '#FFF59D' : heroAccent;
-    drawCircle(ctx, gx + Math.cos(player.aimAngleRad) * 6, gy + Math.sin(player.aimAngleRad) * 6, 11);
+  const bodySprite = getHeroBodyPixelSprite(player.hero || 'COMMANDO', frameIdx, styleTheme);
+  if (bodySprite) {
+    const spriteW = player.hero === 'PROFE_FER' ? 52 : 54;
+    const spriteH = player.hero === 'PROFE_FER' ? 60 : player.hero === 'COMMANDO' ? 54 : 56;
+    ctx.save();
+    ctx.translate(px, py - 3);
+    ctx.scale(dir, 1);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(bodySprite, -spriteW / 2, -spriteH / 2, spriteW, spriteH);
+    ctx.restore();
+  } else {
+    ctx.fillStyle = heroAccent;
+    drawRoundedRect(ctx, px - 14, py - 9, 28, 22, 6);
     ctx.fill();
   }
+
+  // Articulated arms physically gripping the hero's unique weapon along aimAngleRad
+  drawArticulatedWeaponAndArms(ctx, px, py, player, heroAccent, styleTheme, pulse);
 
   ctx.restore();
 
@@ -1578,6 +2141,22 @@ function drawBossEntity(ctx, enemy, ex, ey, dir, flash, pulse) {
     // Live glowing fuse glint near his raised dynamite bundle
     ctx.fillStyle = pulse > 0.5 ? '#FFEA00' : '#FF5722';
     drawCircle(ctx, ex + dir * 24, ey - 38, 4.5 + pulse * 2);
+    ctx.fill();
+  } else if (bossKind === 'DALTON') {
+    ctx.fillStyle = `rgba(0, 229, 255, ${(0.35 + 0.3 * pulse).toFixed(2)})`;
+    drawCircle(ctx, ex + dir * 25, ey - 28, 8 + pulse * 2);
+    ctx.fill();
+  } else if (bossKind === 'SCHRODINGER') {
+    ctx.fillStyle = `rgba(255, 120, 196, ${(0.38 + 0.3 * pulse).toFixed(2)})`;
+    drawCircle(ctx, ex + dir * 25, ey - 26, 9 + pulse * 2);
+    ctx.fill();
+  } else if (bossKind === 'BOHR') {
+    ctx.fillStyle = `rgba(255, 234, 0, ${(0.36 + 0.28 * pulse).toFixed(2)})`;
+    drawCircle(ctx, ex + dir * 23, ey - 32, 10 + pulse * 2.5);
+    ctx.fill();
+  } else if (bossKind === 'PROFE_FER') {
+    ctx.fillStyle = '#FF4F9A';
+    drawHeartShape(ctx, ex + dir * 24, ey + 2, 5.5 + pulse * 1.2);
     ctx.fill();
   }
 

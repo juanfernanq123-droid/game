@@ -1650,7 +1650,7 @@ async function bootstrap() {
       if (showSaved) {
         $('briefing-saved-box').textContent = `☁ Progreso en la nube: Oleada ${st.waveNumber} • ${st.score} pts • ${st.collectedElements.size}/118 elem • ${st.enemiesDefeated} bajas`;
       }
-      $('btn-start-mission').textContent = showSaved ? `▶ CONTINUAR (OL.${st.waveNumber})` : '▶ ¡INICIAR!';
+      $('btn-start-mission').textContent = showSaved ? '▶ CONTINUAR' : '▶ ¡INICIAR!';
       $('btn-new-mission').classList.toggle('hidden', !showSaved);
       $('btn-briefing-coop').textContent = coop.active ? `👥 SALA ${coop.roomCode}` : '👥 CO-OP';
     }

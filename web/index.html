@@ -123,53 +123,55 @@
       <!-- Mission Briefing Overlay -->
       <div id="briefing-modal" class="modal-backdrop">
         <div class="modal-panel briefing-panel">
-          <div class="briefing-left">
-            <img src="./assets/mission-banner.jpg" alt="MetalChem Outpost" class="briefing-banner" />
-            <div class="briefing-brand-box">
-              <h1 class="brand-title">METALCHEM</h1>
-              <div id="briefing-tier-label" class="emerald-text small-label">Nivel 1 (Z 1–20) • Vence a Dalton para ampliar</div>
-              <div id="cloud-status-row" class="cloud-status-row">
-                <img id="cloud-user-avatar" class="user-avatar hidden" alt="Avatar Google" referrerpolicy="no-referrer" />
-                <span id="cloud-status-badge" class="small-label muted-label">Conectando con Google...</span>
-                <button type="button" id="btn-google-signin" class="btn-outline cyan small hidden">Iniciar con Google</button>
-              </div>
-            </div>
-          </div>
-          <div class="briefing-right">
-            <div id="briefing-auth-warning" class="auth-warning-box hidden">
-              ⚠ Inicia sesión con Google para guardar tu progreso (oleada, puntos, logros y elementos) entre Web y APK y entrar al ranking global.
-            </div>
-            <div id="briefing-saved-box" class="saved-box hidden"></div>
-            <p id="briefing-desc" class="muted-copy briefing-summary">
-              Resiste hordas (Zombies → Aliens → Vampiros → Robots), recoge elementos químicos y derrota a Dalton (Ol. 10), Schrödinger (Ol. 20), Bohr (Ol. 30), Alfred Nobel (Ol. 40) y Profe Fer (Ol. 50).
-            </p>
-            <div class="briefing-section-card">
-              <div class="amber-text small-label">DISPOSITIVO Y CÁMARA</div>
-              <div class="mode-toggle-row">
-                <button type="button" id="btn-mode-celular" class="mode-btn active">📱 Celular</button>
-                <button type="button" id="btn-mode-pc" class="mode-btn">⌨ PC / Teclado</button>
-              </div>
-              <div class="preset-block">
-                <div class="row-between">
-                  <span class="cyan-text small-label">CAMPO VISUAL (<span id="lbl-briefing-cam-mode">CELULAR</span>)</span>
-                  <span id="lbl-briefing-cam-val" class="small-label muted-label">Óptima (100%)</span>
-                </div>
-                <div class="preset-row">
-                  <button type="button" class="preset-btn" data-briefing-cam="0.78">🔭 Amplia</button>
-                  <button type="button" class="preset-btn active" data-briefing-cam="1.0">🎯 Óptima</button>
-                  <button type="button" class="preset-btn" data-briefing-cam="1.22">🔍 Cercana</button>
+          <div class="briefing-shell">
+            <div class="briefing-left">
+              <img src="./assets/mission-banner.jpg" alt="MetalChem Outpost" class="briefing-banner" />
+              <div class="briefing-brand-box">
+                <h1 class="brand-title">METALCHEM</h1>
+                <div id="briefing-tier-label" class="emerald-text small-label">Fase Zombie • Nivel 1 • Jefe: Dalton</div>
+                <div id="cloud-status-row" class="cloud-status-row">
+                  <img id="cloud-user-avatar" class="user-avatar hidden" alt="Avatar Google" referrerpolicy="no-referrer" />
+                  <span id="cloud-status-badge" class="small-label muted-label">Conectando con Google...</span>
+                  <button type="button" id="btn-google-signin" class="btn-outline cyan small hidden">Iniciar con Google</button>
                 </div>
               </div>
             </div>
-            <div class="briefing-actions-primary">
-              <button type="button" id="btn-start-mission" class="btn-emerald grow">▶ ¡INICIAR!</button>
-              <button type="button" id="btn-new-mission" class="btn-outline orange hidden">NUEVA</button>
-            </div>
-            <div class="briefing-actions-secondary">
-              <button type="button" id="btn-briefing-coop" class="btn-outline amber">👥 CO-OP</button>
-              <button type="button" id="btn-briefing-heroes" class="btn-outline cyan">🧬 HÉROES</button>
-              <button type="button" id="btn-briefing-ranking" class="btn-outline emerald">🏆 RANKING</button>
-              <button type="button" id="btn-briefing-settings" class="btn-outline">⚙ AJUSTES</button>
+            <div class="briefing-right">
+              <div id="briefing-auth-warning" class="auth-warning-box hidden">
+                ⚠ Inicia sesión con Google para guardar tu progreso entre Web y APK y entrar al ranking global.
+              </div>
+              <div id="briefing-saved-box" class="saved-box hidden"></div>
+              <p id="briefing-desc" class="muted-copy briefing-summary">
+                Resiste hordas de Zombies, Aliens, Vampiros y Robots, recoge elementos químicos y derrota a Dalton, Schrödinger, Bohr, Alfred Nobel y Profe Fer.
+              </p>
+              <div class="briefing-section-card">
+                <div class="amber-text small-label">DISPOSITIVO Y CÁMARA</div>
+                <div class="mode-toggle-row">
+                  <button type="button" id="btn-mode-celular" class="mode-btn active">📱 Celular</button>
+                  <button type="button" id="btn-mode-pc" class="mode-btn">⌨ PC / Teclado</button>
+                </div>
+                <div class="preset-block">
+                  <div class="row-between">
+                    <span class="cyan-text small-label">CAMPO VISUAL (<span id="lbl-briefing-cam-mode">CELULAR</span>)</span>
+                    <span id="lbl-briefing-cam-val" class="small-label muted-label">Óptima (100%)</span>
+                  </div>
+                  <div class="preset-row">
+                    <button type="button" class="preset-btn" data-briefing-cam="0.78">🔭 Amplia</button>
+                    <button type="button" class="preset-btn active" data-briefing-cam="1.0">🎯 Óptima</button>
+                    <button type="button" class="preset-btn" data-briefing-cam="1.22">🔍 Cercana</button>
+                  </div>
+                </div>
+              </div>
+              <div class="briefing-actions-primary">
+                <button type="button" id="btn-start-mission" class="btn-emerald grow">▶ ¡INICIAR!</button>
+                <button type="button" id="btn-new-mission" class="btn-outline orange hidden">NUEVA</button>
+              </div>
+              <div class="briefing-actions-secondary">
+                <button type="button" id="btn-briefing-coop" class="btn-outline amber">👥 CO-OP</button>
+                <button type="button" id="btn-briefing-heroes" class="btn-outline cyan">🧬 HÉROES</button>
+                <button type="button" id="btn-briefing-ranking" class="btn-outline emerald">🏆 RANKING</button>
+                <button type="button" id="btn-briefing-settings" class="btn-outline">⚙ AJUSTES</button>
+              </div>
             </div>
           </div>
         </div>

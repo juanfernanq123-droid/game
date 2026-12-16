@@ -2452,11 +2452,10 @@ export class GameSimulation {
             nextUnlockedHeroes.add(e.bossKind);
             newlyUnlockedBossThisTick = e.bossKind;
           }
-          const newCap = maxAtomicNumberForBossTier(nextBossesDefeated);
           const bossTitle = e.bossKind ? BOSS_KINDS[e.bossKind].displayName : 'JEFE';
           banner = e.bossKind === 'PROFE_FER'
             ? `¡VICTORIA TOTAL! DERROTASTE A ${bossTitle} (JEFE FINAL)`
-            : `¡${bossTitle} DERROTADO! Personaje desbloqueado • Z=${newCap}`;
+            : `¡${bossTitle} DERROTADO! Personaje desbloqueado`;
           this.bannerClearAtMs = nowMs + 4200;
         }
         const currentCap = maxAtomicNumberForBossTier(nextBossesDefeated);
@@ -2725,14 +2724,14 @@ export class GameSimulation {
         this.onPlaySfx('CAPSULE_PICKUP');
         if (p.kind === 'MEDKIT') {
           player.hp = Math.min(player.maxHp, player.hp + 24);
-          banner = '+24 SALUD (VENDAJE)';
+          banner = '+24 SALUD';
           this.bannerClearAtMs = nowMs + 2000;
         } else if (p.kind === 'ELEMENT_CAPSULE') {
           const sym = p.elementSymbol;
           if (sym && !newElements.has(sym)) {
             newElements.add(sym);
             scoreDelta += 100;
-            banner = `ELEMENTO DESBLOQUEADO: [${sym}] (${newElements.size}/118)`;
+            banner = `ELEMENTO DESBLOQUEADO: [${sym}]`;
             this.bannerClearAtMs = nowMs + 2600;
           }
         }
