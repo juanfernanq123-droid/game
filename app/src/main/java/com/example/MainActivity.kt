@@ -214,6 +214,7 @@ class MainActivity : ComponentActivity() {
         mediaPlaybackRequiresUserGesture = false
         useWideViewPort = true
         loadWithOverviewMode = true
+        textZoom = 100
         setSupportZoom(false)
         builtInZoomControls = false
         displayZoomControls = false

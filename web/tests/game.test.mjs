@@ -2255,5 +2255,23 @@ test('Main screen includes web-only Android APK download link pointing to GitHub
   assert.ok(appJs.includes("apkBtn.classList.toggle('hidden', isInsideAndroidApk)"), 'APK link must hide inside APK');
 });
 
+test('Start menu fits completely on mobile landscape and APK WebView locks textZoom', async () => {
+  const fs = await import('node:fs');
+  const css = fs.readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
+  const kt = fs.readFileSync(new URL('../../app/src/main/java/com/example/MainActivity.kt', import.meta.url), 'utf8');
+
+  assert.ok(css.includes('@media (max-height: 540px)'), 'Expected compact briefing media query for short landscape screens');
+  assert.ok(css.includes('@media (max-height: 345px)'), 'Expected extra-short landscape fallback for mobile browser bars');
+  assert.ok(
+    css.includes('#app-root.force-landscape .briefing-actions-secondary {\n  grid-template-columns: repeat(4, minmax(0, 1fr));'),
+    'Forced-landscape briefing should place secondary actions in a single 4-column row',
+  );
+  assert.ok(
+    css.includes('flex: 1 1 0;'),
+    'Briefing banner should flex-shrink cleanly on short mobile viewports',
+  );
+  assert.ok(kt.includes('textZoom = 100'), 'Android WebView should lock textZoom to 100 to prevent menu overflow');
+});
+
 
 
