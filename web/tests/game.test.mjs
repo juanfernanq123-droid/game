@@ -2233,4 +2233,27 @@ test('Parenthetical unlock/wave details are removed and only upgrade modal is a 
   assert.ok(css.includes('#upgrade-modal .upgrade-panel'), 'Upgrade modal should have scoped floating panel styling');
 });
 
+test('Main screen includes web-only Android APK download link pointing to GitHub Release', async () => {
+  const fs = await import('node:fs');
+  const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const css = fs.readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
+  const appJs = fs.readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
+
+  const anchorMatch = html.match(/<a\b[^>]*id="btn-download-apk"[^>]*>([\s\S]*?)<\/a>/);
+  assert.ok(anchorMatch, 'Expected <a id="btn-download-apk"> in index.html');
+  const openTag = anchorMatch[0].slice(0, anchorMatch[0].indexOf('>') + 1);
+  assert.ok(
+    openTag.includes('href="https://github.com/juanfernanq123-droid/game/releases/download/v1.0.0/MetalChem.apk"'),
+    'APK link href must match GitHub Release APK URL',
+  );
+  assert.ok(/(?:^|\s)download(?:\s*=|\s|>)/i.test(openTag), 'APK link must include download attribute');
+  assert.ok(!/target\s*=\s*["']_blank["']/i.test(openTag), 'APK link must not use target="_blank"');
+  assert.ok(anchorMatch[1].includes('Descargar App Android (APK)'), 'APK link must show exact requested label');
+  assert.ok(anchorMatch[1].includes('<svg'), 'APK link must include Android/download icon');
+  assert.ok(css.includes('.btn-apk-download'), 'Expected .btn-apk-download styles');
+  assert.ok(appJs.includes("const isInsideAndroidApk ="), 'Expected APK WebView detection in app.js');
+  assert.ok(appJs.includes("apkBtn.classList.toggle('hidden', isInsideAndroidApk)"), 'APK link must hide inside APK');
+});
+
+
 

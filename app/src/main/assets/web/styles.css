@@ -648,6 +648,43 @@ button {
   font-size: 0.78rem;
   white-space: nowrap;
 }
+.btn-apk-download {
+  width: 100%;
+  min-height: 42px;
+  border-radius: 12px;
+  padding: 7px 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  text-decoration: none;
+  font-weight: 800;
+  font-size: 0.82rem;
+  letter-spacing: 0.01em;
+  color: #e8fff1;
+  background: linear-gradient(135deg, rgba(0, 200, 83, 0.24), rgba(0, 229, 255, 0.14));
+  border: 1.5px solid rgba(0, 230, 118, 0.78);
+  box-shadow: 0 4px 14px rgba(0, 200, 83, 0.18);
+  transition: transform 0.12s ease, background 0.16s ease, box-shadow 0.16s ease;
+  cursor: pointer;
+}
+.btn-apk-download:hover {
+  background: linear-gradient(135deg, rgba(0, 200, 83, 0.36), rgba(0, 229, 255, 0.22));
+  box-shadow: 0 6px 18px rgba(0, 230, 118, 0.28);
+}
+.btn-apk-download:active {
+  transform: scale(0.985);
+}
+.btn-apk-download:focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: 2px;
+}
+.btn-apk-download .apk-icon {
+  width: 19px;
+  height: 19px;
+  flex-shrink: 0;
+  color: var(--emerald);
+}
 
 /* Shared Buttons & Inputs */
 .btn-emerald,
@@ -1921,6 +1958,8 @@ button {
 #app-root.force-landscape .briefing-actions-primary .btn-outline { min-height: 40px; padding: 6px 10px; font-size: 0.82rem; }
 #app-root.force-landscape .briefing-actions-secondary { gap: 6px; }
 #app-root.force-landscape .briefing-actions-secondary .btn-outline { min-height: 34px; font-size: 0.71rem; padding: 4px 6px; }
+#app-root.force-landscape .btn-apk-download { min-height: 34px; font-size: 0.72rem; padding: 4px 10px; gap: 6px; }
+#app-root.force-landscape .btn-apk-download .apk-icon { width: 16px; height: 16px; }
 #app-root.force-landscape #upgrade-modal.modal-backdrop { padding: 10px 14px; }
 #app-root.force-landscape #upgrade-modal .upgrade-panel { width: min(740px, 96%); max-height: 92%; padding: 10px 14px; border-radius: 16px; gap: 6px; }
 #app-root.force-landscape .upgrade-card-btn { min-height: 105px; padding: 9px; gap: 5px; }
@@ -1956,6 +1995,8 @@ button {
   .briefing-actions-primary .btn-outline { min-height: 40px; padding: 6px 10px; font-size: 0.82rem; }
   .briefing-actions-secondary { gap: 6px; }
   .briefing-actions-secondary .btn-outline { min-height: 34px; font-size: 0.71rem; padding: 4px 6px; }
+  .btn-apk-download { min-height: 34px; font-size: 0.72rem; padding: 4px 10px; gap: 6px; }
+  .btn-apk-download .apk-icon { width: 16px; height: 16px; }
   #upgrade-modal.modal-backdrop { padding: 10px 14px; }
   #upgrade-modal .upgrade-panel { width: min(740px, 96%); max-height: 92%; padding: 10px 14px; border-radius: 16px; gap: 6px; }
   .upgrade-card-btn { min-height: 105px; padding: 9px; gap: 5px; }

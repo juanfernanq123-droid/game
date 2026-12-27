@@ -1653,6 +1653,13 @@ async function bootstrap() {
       $('btn-start-mission').textContent = showSaved ? '▶ CONTINUAR' : '▶ ¡INICIAR!';
       $('btn-new-mission').classList.toggle('hidden', !showSaved);
       $('btn-briefing-coop').textContent = coop.active ? `👥 SALA ${coop.roomCode}` : '👥 CO-OP';
+      const apkBtn = $('btn-download-apk');
+      if (apkBtn) {
+        const isInsideAndroidApk =
+          cloud.hasAndroidAuthBridge() ||
+          window.location.hostname === 'appassets.androidplatform.net';
+        apkBtn.classList.toggle('hidden', isInsideAndroidApk);
+      }
     }
 
     // Game Over Modal
